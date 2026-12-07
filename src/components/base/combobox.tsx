@@ -104,8 +104,10 @@ function ComboboxContent({
     container?: ComboboxPrimitive.Portal.Props["container"]
   }) {
   const dialogContentContainer = useDialogContentContainer()
+  // The portal wrapper div lands inside the dialog's flex column (gap-4); even a 0-height
+  // static child adds a gap and pushes the footer up, so keep the wrapper out of flow.
   return (
-    <ComboboxPrimitive.Portal container={container ?? dialogContentContainer ?? undefined}>
+    <ComboboxPrimitive.Portal className="absolute" container={container ?? dialogContentContainer ?? undefined}>
       <ComboboxPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}
