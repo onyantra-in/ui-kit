@@ -1,11 +1,12 @@
 {
   "name": "@onyantra-in/ui-kit",
   "version": "0.1.0",
-  "description": "Personal UI component library — React + Tailwind CSS",
+  "description": "Personal UI component library \u2014 React + Tailwind CSS",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./base": "./src/components/base/index.ts",
+    "./mobile": "./src/mobile/index.ts",
     "./globals.css": "./src/styles/globals.css",
     "./tailwind.config.cjs": "./tailwind.config.cjs"
   },
