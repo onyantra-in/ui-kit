@@ -9,3 +9,4 @@ export type { FormPageProps } from "./FormPage";
 export { Section, Row } from "./Section";
 export { InstallGate, InstallPrompt, detectPlatform, useIsInstalled } from "./InstallPrompt";
 export type { InstallGateProps } from "./InstallPrompt";
+export { UpdatePrompt, registerServiceWorker } from "./UpdatePrompt";
