@@ -7,5 +7,5 @@ export { DetailPage } from "./DetailPage";
 export { FormPage } from "./FormPage";
 export type { FormPageProps } from "./FormPage";
 export { Section, Row } from "./Section";
-export { InstallGate, InstallPrompt, useIsInstalled } from "./InstallPrompt";
+export { InstallGate, InstallPrompt, detectPlatform, useIsInstalled } from "./InstallPrompt";
 export type { InstallGateProps } from "./InstallPrompt";
