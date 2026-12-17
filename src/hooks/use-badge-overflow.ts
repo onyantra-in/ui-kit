@@ -1,74 +1,57 @@
 import * as React from "react";
 
+import { getRootFontScale } from "@/lib/data-grid-utils";
+
+const MAX_CACHED_BADGE_WIDTHS = 1000;
 const badgeWidthCache = new Map<string, number>();
 
-const DEFAULT_CONTAINER_PADDING = 16; // px-2 = 8px * 2
-const DEFAULT_BADGE_GAP = 4; // gap-1 = 4px
-const DEFAULT_OVERFLOW_BADGE_WIDTH = 40; // Approximate width of "+N" badge
+const DEFAULT_CONTAINER_PADDING = 16; // px-2 on both sides.
+const DEFAULT_BADGE_GAP = 4; // gap-1.
+const DEFAULT_OVERFLOW_BADGE_WIDTH = 40; // Approx. "+N" badge width.
+const BADGE_CHROME_WIDTH = 12 + 2; // px-1.5 + 1px border, each side.
+const BADGE_ICON_GAP = 4; // gap-1 between icon and text.
+const BADGE_FONT_SIZE = 12; // text-xs.
+const BADGE_FONT_WEIGHT = 500; // font-medium.
 
-interface MeasureBadgeWidthProps {
-  label: string;
-  cacheKey: string;
-  iconSize?: number;
-  maxWidth?: number;
-  className?: string;
-}
-
-function measureBadgeWidth({
-  label,
-  cacheKey,
-  iconSize,
-  maxWidth,
-  className,
-}: MeasureBadgeWidthProps): number {
-  const cached = badgeWidthCache.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const measureEl = document.createElement("div");
-  measureEl.className = `inline-flex items-center rounded-md border px-1.5 text-xs font-semibold h-5 gap-1 shrink-0 absolute invisible pointer-events-none ${
-    className ?? ""
-  }`;
-  measureEl.style.whiteSpace = "nowrap";
-
-  if (iconSize) {
-    const icon = document.createElement("span");
-    icon.className = "shrink-0";
-    icon.style.width = `${iconSize}px`;
-    icon.style.height = `${iconSize}px`;
-    measureEl.appendChild(icon);
-  }
-
-  if (maxWidth) {
-    const text = document.createElement("span");
-    text.className = "truncate";
-    text.style.maxWidth = `${maxWidth}px`;
-    text.textContent = label;
-    measureEl.appendChild(text);
-  } else {
-    measureEl.textContent = label;
-  }
-
-  document.body.appendChild(measureEl);
-  const width = measureEl.offsetWidth;
-  document.body.removeChild(measureEl);
-
-  badgeWidthCache.set(cacheKey, width);
-  return width;
-}
-
-interface UseBadgeOverflowProps<T> {
+interface GetBadgeListWidthProps<T> {
   items: T[];
   getLabel: (item: T) => string;
-  containerRef: React.RefObject<HTMLElement | null>;
-  lineCount: number;
   cacheKeyPrefix?: string;
   iconSize?: number;
   maxWidth?: number;
-  className?: string;
   containerPadding?: number;
   badgeGap?: number;
+}
+
+export function getBadgeListWidth<T>({
+  items,
+  getLabel,
+  cacheKeyPrefix = "",
+  iconSize,
+  maxWidth,
+  containerPadding = DEFAULT_CONTAINER_PADDING,
+  badgeGap = DEFAULT_BADGE_GAP,
+}: GetBadgeListWidthProps<T>): number {
+  if (items.length === 0) return 0;
+
+  let width = containerPadding;
+  for (const item of items) {
+    const label = getLabel(item);
+    width +=
+      measureBadgeWidth({
+        label,
+        cacheKey: cacheKeyPrefix ? `${cacheKeyPrefix}:${label}` : label,
+        iconSize,
+        maxWidth,
+      }) + badgeGap;
+  }
+
+  return width * getRootFontScale();
+}
+
+interface UseBadgeOverflowProps<T> extends GetBadgeListWidthProps<T> {
+  containerWidth: number;
+  lineCount: number;
   overflowBadgeWidth?: number;
 }
 
@@ -78,10 +61,10 @@ interface UseBadgeOverflowReturn<T> {
   containerWidth: number;
 }
 
-export function useBadgeOverflow<T>({
+export function getBadgeOverflow<T>({
   items,
   getLabel,
-  containerRef,
+  containerWidth: outerWidth,
   lineCount,
   cacheKeyPrefix = "",
   containerPadding = DEFAULT_CONTAINER_PADDING,
@@ -89,91 +72,171 @@ export function useBadgeOverflow<T>({
   overflowBadgeWidth = DEFAULT_OVERFLOW_BADGE_WIDTH,
   iconSize,
   maxWidth,
-  className,
 }: UseBadgeOverflowProps<T>): UseBadgeOverflowReturn<T> {
-  const [containerWidth, setContainerWidth] = React.useState(0);
+  const containerWidth = Math.max(
+    0,
+    outerWidth / getRootFontScale() - containerPadding,
+  );
 
-  React.useEffect(() => {
-    if (!containerRef.current) return;
+  if (!containerWidth || items.length === 0) {
+    return { visibleItems: items, hiddenCount: 0, containerWidth };
+  }
 
-    function measureWidth() {
-      if (containerRef.current) {
-        const width = containerRef.current.clientWidth - containerPadding;
-        setContainerWidth(width);
+  let currentLineWidth = 0;
+  let currentLine = 1;
+  const visible: T[] = [];
+
+  for (const item of items) {
+    const label = getLabel(item);
+    const cacheKey = cacheKeyPrefix ? `${cacheKeyPrefix}:${label}` : label;
+    const badgeWidth = Math.min(
+      containerWidth - badgeGap,
+      measureBadgeWidth({ label, cacheKey, iconSize, maxWidth }),
+    );
+    const widthWithGap = badgeWidth + badgeGap;
+
+    if (currentLineWidth + widthWithGap <= containerWidth) {
+      currentLineWidth += widthWithGap;
+      visible.push(item);
+    } else if (currentLine < lineCount) {
+      currentLine++;
+      currentLineWidth = widthWithGap;
+      visible.push(item);
+    } else {
+      if (
+        currentLineWidth + overflowBadgeWidth > containerWidth &&
+        visible.length > 1
+      ) {
+        visible.pop();
       }
+
+      break;
     }
+  }
 
-    measureWidth();
+  return {
+    visibleItems: visible,
+    hiddenCount: Math.max(0, items.length - visible.length),
+    containerWidth,
+  };
+}
 
-    const resizeObserver = new ResizeObserver(measureWidth);
-    resizeObserver.observe(containerRef.current);
+export function useBadgeOverflow<T>({
+  items,
+  getLabel,
+  containerWidth,
+  lineCount,
+  cacheKeyPrefix,
+  containerPadding,
+  badgeGap,
+  overflowBadgeWidth,
+  iconSize,
+  maxWidth,
+}: UseBadgeOverflowProps<T>): UseBadgeOverflowReturn<T> {
+  const isHydrated = React.useSyncExternalStore(
+    subscribeToNothing,
+    getIsHydrated,
+    getIsServer,
+  );
 
-    return () => {
-      resizeObserver.disconnect();
-    };
-  }, [containerRef, containerPadding]);
-
-  const result = React.useMemo(() => {
-    if (!containerWidth || items.length === 0) {
-      return { visibleItems: items, hiddenCount: 0, containerWidth };
-    }
-
-    let currentLineWidth = 0;
-    let currentLine = 1;
-    const visible: T[] = [];
-
-    for (const item of items) {
-      const label = getLabel(item);
-      const cacheKey = cacheKeyPrefix ? `${cacheKeyPrefix}:${label}` : label;
-      const badgeWidth = measureBadgeWidth({
-        label,
-        cacheKey,
+  return React.useMemo(
+    () =>
+      getBadgeOverflow({
+        items,
+        getLabel,
+        // Canvas measurement can't run on the server, so the server and the
+        // hydration render both show every badge.
+        containerWidth: isHydrated ? containerWidth : 0,
+        lineCount,
+        cacheKeyPrefix,
+        containerPadding,
+        badgeGap,
+        overflowBadgeWidth,
         iconSize,
         maxWidth,
-        className,
-      });
-      const widthWithGap = badgeWidth + badgeGap;
-
-      if (currentLineWidth + widthWithGap <= containerWidth) {
-        currentLineWidth += widthWithGap;
-        visible.push(item);
-      } else if (currentLine < lineCount) {
-        currentLine++;
-        currentLineWidth = widthWithGap;
-        visible.push(item);
-      } else {
-        if (
-          currentLineWidth + overflowBadgeWidth > containerWidth &&
-          visible.length > 0
-        ) {
-          visible.pop();
-        }
-
-        break;
-      }
-    }
-
-    return {
-      visibleItems: visible,
-      hiddenCount: Math.max(0, items.length - visible.length),
+      }),
+    [
+      isHydrated,
+      items,
+      getLabel,
       containerWidth,
-    };
-  }, [
-    items,
-    getLabel,
-    containerWidth,
-    lineCount,
-    cacheKeyPrefix,
-    iconSize,
-    maxWidth,
-    className,
-    badgeGap,
-    overflowBadgeWidth,
-  ]);
-
-  return result;
+      lineCount,
+      cacheKeyPrefix,
+      containerPadding,
+      badgeGap,
+      overflowBadgeWidth,
+      iconSize,
+      maxWidth,
+    ],
+  );
 }
 
 export function clearBadgeWidthCache(): void {
   badgeWidthCache.clear();
+}
+
+interface MeasureBadgeWidthProps {
+  label: string;
+  cacheKey: string;
+  iconSize?: number;
+  maxWidth?: number;
+}
+
+function measureBadgeWidth({
+  label,
+  cacheKey,
+  iconSize,
+  maxWidth,
+}: MeasureBadgeWidthProps): number {
+  const cached = badgeWidthCache.get(cacheKey);
+  if (cached !== undefined) {
+    badgeWidthCache.delete(cacheKey);
+    badgeWidthCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const textWidth = measureTextWidth(label);
+  const width = Math.ceil(
+    BADGE_CHROME_WIDTH +
+      (iconSize ? iconSize + BADGE_ICON_GAP : 0) +
+      (maxWidth ? Math.min(textWidth, maxWidth) : textWidth),
+  );
+
+  if (document.fonts?.status !== "loading") {
+    if (badgeWidthCache.size >= MAX_CACHED_BADGE_WIDTHS) {
+      const oldestKey = badgeWidthCache.keys().next().value;
+      if (oldestKey !== undefined) badgeWidthCache.delete(oldestKey);
+    }
+    badgeWidthCache.set(cacheKey, width);
+  }
+  return width;
+}
+
+let measureContext: CanvasRenderingContext2D | null = null;
+let measureFont: string | null = null;
+
+function measureTextWidth(text: string): number {
+  if (!measureContext) {
+    measureContext = document.createElement("canvas").getContext("2d");
+  }
+  if (!measureContext) return text.length * 7;
+
+  if (!measureFont) {
+    const fontFamily = getComputedStyle(document.body).fontFamily;
+    measureFont = `${BADGE_FONT_WEIGHT} ${BADGE_FONT_SIZE}px ${fontFamily}`;
+  }
+  measureContext.font = measureFont;
+  return measureContext.measureText(text).width;
+}
+
+function subscribeToNothing() {
+  return () => {};
+}
+
+function getIsHydrated() {
+  return true;
+}
+
+function getIsServer() {
+  return false;
 }

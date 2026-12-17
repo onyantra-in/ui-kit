@@ -1,108 +1,96 @@
 "use client";
 
-import type { ColumnDef, TableMeta } from "@tanstack/react-table";
-import { CopyIcon, EraserIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import { ClipboardPasteIcon, CopyIcon, EraserIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import {
+  type ReactTable,
+  type RowData,
+  Subscribe,
+} from "@tanstack/react-table";
 import * as React from "react";
 import { toast } from "sonner";
+
+import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type {
+  ContextMenuBuiltInItem,
+  ContextMenuCustomItems,
+  ContextMenuState,
+} from "@/lib/data-grid-types";
+
+import { getIsDataColumn } from "@/lib/data-grid-utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../base/dropdown-menu";
-import { useAsRef } from "../../hooks/use-as-ref";
-import { getEmptyCellValue, parseCellKey } from "../../lib/data-grid";
-import type { CellUpdate, ContextMenuState } from "../../types/data-grid";
+} from "@/components/data-grid/ui/dropdown-menu";
 
-interface DataGridContextMenuProps<TData> {
-  tableMeta: TableMeta<TData>;
-  columns: Array<ColumnDef<TData>>;
-  contextMenu: ContextMenuState;
+export interface DataGridContextMenuProps<TData extends RowData = RowData> {
+  table: ReactTable<DataGridFeatures, TData, unknown>;
+  dataGridRef: React.RefObject<HTMLDivElement | null>;
+  contextMenuItems?: (rowIds: string[]) => ContextMenuCustomItems | undefined;
+  contextMenuHiddenItems?: ContextMenuBuiltInItem[];
 }
 
-export function DataGridContextMenu<TData>({
-  tableMeta,
-  columns,
-  contextMenu,
-}: DataGridContextMenuProps<TData>) {
-  const onContextMenuOpenChange = tableMeta?.onContextMenuOpenChange;
-  const selectionState = tableMeta?.selectionState;
-  const dataGridRef = tableMeta?.dataGridRef;
-  const onDataUpdate = tableMeta?.onDataUpdate;
-  const onRowsDelete = tableMeta?.onRowsDelete;
-  const onCellsCopy = tableMeta?.onCellsCopy;
-  const onCellsCut = tableMeta?.onCellsCut;
-
-  if (!contextMenu.open) return null;
-
+export function DataGridContextMenu<TData extends RowData>(
+  props: DataGridContextMenuProps<TData>,
+) {
   return (
-    <ContextMenu
-      tableMeta={tableMeta}
-      columns={columns}
-      dataGridRef={dataGridRef}
-      contextMenu={contextMenu}
-      onContextMenuOpenChange={onContextMenuOpenChange}
-      selectionState={selectionState}
-      onDataUpdate={onDataUpdate}
-      onRowsDelete={onRowsDelete}
-      onCellsCopy={onCellsCopy}
-      onCellsCut={onCellsCut}
-    />
+    <Subscribe source={props.table.atoms.contextMenu}>
+      {(contextMenu) =>
+        contextMenu.open ? (
+          <ContextMenu {...props} contextMenu={contextMenu} />
+        ) : null
+      }
+    </Subscribe>
   );
 }
 
-interface ContextMenuProps<TData>
-  extends Pick<
-      TableMeta<TData>,
-      | "dataGridRef"
-      | "onContextMenuOpenChange"
-      | "selectionState"
-      | "onDataUpdate"
-      | "onRowsDelete"
-      | "onCellsCopy"
-      | "onCellsCut"
-      | "readOnly"
-    >,
-    Required<Pick<TableMeta<TData>, "contextMenu">> {
-  tableMeta: TableMeta<TData>;
-  columns: Array<ColumnDef<TData>>;
+interface ContextMenuProps<
+  TData extends RowData,
+> extends DataGridContextMenuProps<TData> {
+  contextMenu: ContextMenuState;
 }
 
 const ContextMenu = React.memo(ContextMenuImpl, (prev, next) => {
   if (prev.contextMenu.open !== next.contextMenu.open) return false;
   if (!next.contextMenu.open) return true;
-  if (prev.contextMenu.x !== next.contextMenu.x) return false;
-  if (prev.contextMenu.y !== next.contextMenu.y) return false;
-
-  const prevSize = prev.selectionState?.selectedCells?.size ?? 0;
-  const nextSize = next.selectionState?.selectedCells?.size ?? 0;
-  if (prevSize !== nextSize) return false;
-
-  return true;
+  return (
+    prev.contextMenu.x === next.contextMenu.x &&
+    prev.contextMenu.y === next.contextMenu.y &&
+    prev.contextMenuItems === next.contextMenuItems &&
+    prev.contextMenuHiddenItems === next.contextMenuHiddenItems
+  );
 }) as typeof ContextMenuImpl;
 
-function ContextMenuImpl<TData>({
-  tableMeta,
-  columns,
+function ContextMenuImpl<TData extends RowData>({
+  table,
   dataGridRef,
+  contextMenuItems,
+  contextMenuHiddenItems = [],
   contextMenu,
-  onContextMenuOpenChange,
-  selectionState,
-  onDataUpdate,
-  onRowsDelete,
-  onCellsCopy,
-  onCellsCut,
 }: ContextMenuProps<TData>) {
-  const propsRef = useAsRef({
-    dataGridRef,
-    selectionState,
-    onDataUpdate,
-    onRowsDelete,
-    onCellsCopy,
-    onCellsCut,
-    columns,
-  });
+  // The table keeps its identity, so the compiler would cache the selection reads.
+  "use no memo";
+  const canEditCells = table.getCanEditSelectedCells();
+  const focusedColumn = table.getFocusedCell()?.column;
+  const canPasteHere = !!focusedColumn && getIsDataColumn(focusedColumn);
+
+  const showCopy = !contextMenuHiddenItems.includes("copy");
+  const showCut =
+    !contextMenuHiddenItems.includes("cut") &&
+    table.options.enableCut !== false;
+  const showPaste =
+    !contextMenuHiddenItems.includes("paste") && table.getCanPaste();
+  const showClear = !contextMenuHiddenItems.includes("clear");
+  const showDeleteRows =
+    !contextMenuHiddenItems.includes("deleteRows") && table.getCanDeleteRows();
+
+  const rowIds = contextMenuItems ? table.getCellSelectionRowIds() : [];
+  const customItems =
+    rowIds.length > 0 ? contextMenuItems?.(rowIds) : undefined;
 
   const triggerStyle = React.useMemo<React.CSSProperties>(
     () => ({
@@ -121,118 +109,136 @@ function ContextMenuImpl<TData>({
     [contextMenu.x, contextMenu.y],
   );
 
-  const onCloseAutoFocus: NonNullable<
-    React.ComponentProps<typeof DropdownMenuContent>["onCloseAutoFocus"]
-  > = React.useCallback(
-    (event) => {
-      event.preventDefault();
-      propsRef.current.dataGridRef?.current?.focus();
+  const onFinalFocus = React.useCallback(() => {
+    const focusedCell = table.getFocusedCell();
+    if (focusedCell && table.options.onCellFocus) {
+      table.options.onCellFocus({
+        rowId: focusedCell.row.id,
+        columnId: focusedCell.column.id,
+      });
+      return false;
+    }
+    dataGridRef.current?.focus();
+    return false;
+  }, [table, dataGridRef]);
+
+  const onOpenChange = React.useCallback(
+    (open: boolean) => {
+      if (!open) table.closeContextMenu();
     },
-    [propsRef],
+    [table],
   );
 
   const onCopy = React.useCallback(() => {
-    propsRef.current.onCellsCopy?.();
-  }, [propsRef]);
+    void table.copySelectedCells();
+  }, [table]);
 
   const onCut = React.useCallback(() => {
-    propsRef.current.onCellsCut?.();
-  }, [propsRef]);
+    void table.cutSelectedCells();
+  }, [table]);
+
+  const onPaste = React.useCallback(() => {
+    void table.pasteCells();
+  }, [table]);
 
   const onClear = React.useCallback(() => {
-    const { selectionState, columns, onDataUpdate } = propsRef.current;
-
-    if (
-      !selectionState?.selectedCells ||
-      selectionState.selectedCells.size === 0
-    )
-      return;
-
-    const updates: Array<CellUpdate> = [];
-
-    for (const cellKey of selectionState.selectedCells) {
-      const { rowIndex, columnId } = parseCellKey(cellKey);
-
-      // Get column from columns array
-      const column = columns.find((col) => {
-        if (col.id) return col.id === columnId;
-        if ("accessorKey" in col) return col.accessorKey === columnId;
-        return false;
-      });
-      if (column?.meta?.readOnly) continue;
-
-      const cellVariant = column?.meta?.cell?.variant;
-
-      const emptyValue = getEmptyCellValue(cellVariant);
-
-      updates.push({ rowIndex, columnId, value: emptyValue });
-    }
-
-    if (updates.length === 0) return;
-
-    onDataUpdate?.(updates);
+    const clearedCount = table.clearCells(table.getSelectedCells());
+    if (clearedCount === 0) return;
 
     toast.success(
-      `${updates.length} cell${updates.length !== 1 ? "s" : ""} cleared`,
+      `${clearedCount} cell${clearedCount !== 1 ? "s" : ""} cleared`,
     );
-  }, [propsRef]);
+  }, [table]);
 
-  const onDelete = React.useCallback(async () => {
-    const { selectionState, onRowsDelete } = propsRef.current;
+  const onDelete = React.useCallback(() => {
+    const rowIds = new Set(table.getSelectedCells().map((cell) => cell.rowId));
+    if (rowIds.size === 0) return;
 
-    if (
-      !selectionState?.selectedCells ||
-      selectionState.selectedCells.size === 0
-    )
-      return;
+    table.deleteRows(Array.from(rowIds));
 
-    const rowIndices = new Set<number>();
-    for (const cellKey of selectionState.selectedCells) {
-      const { rowIndex } = parseCellKey(cellKey);
-      rowIndices.add(rowIndex);
-    }
+    toast.success(`${rowIds.size} row${rowIds.size !== 1 ? "s" : ""} deleted`);
+  }, [table]);
 
-    const rowIndicesArray = Array.from(rowIndices).sort((a, b) => a - b);
-    const rowCount = rowIndicesArray.length;
+  const groups = [
+    { key: "start", items: customItems?.start },
+    {
+      key: "cells",
+      items: (showCopy || showCut || showPaste || showClear) && (
+        <>
+          {showCopy && (
+            <DropdownMenuItem onClick={onCopy}>
+              <CopyIcon
+              />
+              Copy
+            </DropdownMenuItem>
+          )}
+          {showCut && (
+            <DropdownMenuItem onClick={onCut} disabled={!canEditCells}>
+              <ScissorsIcon
+              />
+              Cut
+            </DropdownMenuItem>
+          )}
+          {showPaste && (
+            <DropdownMenuItem onClick={onPaste} disabled={!canPasteHere}>
+              <ClipboardPasteIcon
+              />
+              Paste
+            </DropdownMenuItem>
+          )}
+          {showClear && (
+            <DropdownMenuItem onClick={onClear} disabled={!canEditCells}>
+              <EraserIcon
+              />
+              Clear
+            </DropdownMenuItem>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "rows",
+      items: showDeleteRows && (
+        <DropdownMenuItem variant="destructive" onClick={onDelete}>
+          <Trash2Icon
+          />
+          Delete rows
+        </DropdownMenuItem>
+      ),
+    },
+    { key: "end", items: customItems?.end },
+  ].filter((group) => group.items);
 
-    await onRowsDelete?.(rowIndicesArray);
+  const isEmpty = groups.length === 0;
 
-    toast.success(`${rowCount} row${rowCount !== 1 ? "s" : ""} deleted`);
-  }, [propsRef]);
+  React.useEffect(() => {
+    if (contextMenu.open && isEmpty) table.closeContextMenu();
+  }, [table, contextMenu.open, isEmpty]);
+
+  if (isEmpty) return null;
 
   return (
-    <DropdownMenu
-      open={contextMenu.open}
-      onOpenChange={onContextMenuOpenChange}
-    >
+    <DropdownMenu open={contextMenu.open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger style={triggerStyle} />
       <DropdownMenuContent
         data-grid-popover=""
         align="start"
-        className="w-48"
-        onCloseAutoFocus={onCloseAutoFocus}
+        className="w-auto max-w-80 min-w-48"
+        finalFocus={onFinalFocus}
       >
-        <DropdownMenuItem onSelect={onCopy}>
-          <CopyIcon />
-          Copy
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onCut} disabled={tableMeta?.readOnly}>
-          <ScissorsIcon />
-          Cut
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onClear} disabled={tableMeta?.readOnly}>
-          <EraserIcon />
-          Clear
-        </DropdownMenuItem>
-        {onRowsDelete && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-              <Trash2Icon />
-              Delete rows
-            </DropdownMenuItem>
-          </>
-        )}
+        {groups.map((group, index) => (
+          <React.Fragment key={group.key}>
+            {index > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuGroup>
+              {index === 0 && customItems?.label && (
+                <DropdownMenuLabel className="truncate">
+                  {customItems.label}
+                </DropdownMenuLabel>
+              )}
+              {group.items}
+            </DropdownMenuGroup>
+          </React.Fragment>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

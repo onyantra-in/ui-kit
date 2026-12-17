@@ -1,3 +1,4 @@
+import type * as React from "react";
 import {
   Combobox,
   ComboboxCollection,
@@ -24,7 +25,17 @@ export type ComboboxFilter = (
 /** Returns the text the default fuzzy filter matches against. */
 export type ComboboxFilterLabel = (option: ComboboxOption) => string;
 
-/** Fuzzy match on `getText(option)` (default `label`) — e.g. "52" matches "5,235/-". */
+/** Case-insensitive "starts with" on `getText(option)` (default `label`). The default filter. */
+export const startsWithComboboxFilter = (
+  option: ComboboxOption,
+  query: string,
+  getText: ComboboxFilterLabel = (o) => o.label,
+): boolean => {
+  const needle = query.trim().toLowerCase();
+  return !needle || getText(option).toLowerCase().startsWith(needle);
+};
+
+/** Opt-in fuzzy match on `getText(option)` (default `label`) — e.g. "52" matches "5,235/-". */
 export const fuzzyComboboxFilter = (
   option: ComboboxOption,
   query: string,
@@ -43,10 +54,12 @@ interface SimpleComboboxBaseProps {
   defaultOpen?: boolean;
   /** Seeds the search input on mount — e.g. a character typed to open the combobox. */
   defaultInputValue?: string;
-  /** Custom option filter. Overrides `filterLabel`. Defaults to fuzzy match. */
+  /** Custom option filter. Overrides `filterLabel`. Defaults to case-insensitive starts-with; pass `fuzzyComboboxFilter` for fuzzy. */
   filter?: ComboboxFilter;
   /** Text to fuzzy-match each option against instead of `label`. */
   filterLabel?: ComboboxFilterLabel;
+  /** Boundary the popup avoids; defaults to the anchor's clipping ancestors. */
+  collisionBoundary?: React.ComponentProps<typeof ComboboxContent>["collisionBoundary"];
 }
 
 export interface SimpleComboboxSingleProps extends SimpleComboboxBaseProps {
@@ -76,9 +89,10 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
     defaultOpen,
     defaultInputValue,
     filterLabel,
+    collisionBoundary,
   } = props;
   const filter: ComboboxFilter =
-    props.filter ?? ((option, query) => fuzzyComboboxFilter(option, query, filterLabel));
+    props.filter ?? ((option, query) => startsWithComboboxFilter(option, query, filterLabel));
 
   if (props.multiple) {
     const { value = [], onValueChange } = props;
@@ -108,7 +122,7 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
             disabled={disabled}
             className="w-full"
           />
-          <ComboboxContent>
+          <ComboboxContent collisionBoundary={collisionBoundary}>
             <ComboboxList>
               <ComboboxCollection>
                 {(option: ComboboxOption) => (
@@ -147,7 +161,7 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
           disabled={disabled}
           className="w-full"
         />
-        <ComboboxContent>
+        <ComboboxContent collisionBoundary={collisionBoundary}>
           <ComboboxList>
             <ComboboxCollection>
               {(option: ComboboxOption) => (

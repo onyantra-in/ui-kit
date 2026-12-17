@@ -1,13 +1,70 @@
 "use client";
 
-import { Check, Upload, X } from "lucide-react";
+import { Upload, X } from "lucide-react";
+import type { RowData } from "@tanstack/react-table";
+import type { ExternalToast } from "sonner";
+
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { ownerDocument } from "@base-ui/utils/owner";
+import { platform } from "@base-ui/utils/platform";
+import { activeElement, contains, getTarget } from "@base-ui/utils/shadowDom";
+import { useIsoLayoutEffect } from "@base-ui/utils/useIsoLayoutEffect";
+import { useStableCallback } from "@base-ui/utils/useStableCallback";
+import { useTimeout } from "@base-ui/utils/useTimeout";
+import { SimpleCombobox } from "@/components/SimpleCombobox";
+import { useDialogContentContainer } from "@/components/base/dialog";
+import { cn } from "@/lib/utils";
 import * as React from "react";
 import { toast } from "sonner";
-import { DataGridCellWrapper } from "../data-grid/data-grid-cell-wrapper";
-import { Badge } from "../base/badge";
-import { Button } from "../base/button";
-import { Calendar } from "../base/calendar";
-import { Checkbox } from "../base/checkbox";
+
+import type {
+  ColumnSelectOption,
+  DataGridCellProps,
+  FileCellData,
+  StopEditingOptions,
+} from "@/lib/data-grid-types";
+
+import { useBadgeOverflow } from "@/hooks/use-badge-overflow";
+import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import {
+  createFileObjectUrl,
+  DEFAULT_CELL_EDITOR_PLACEMENT,
+  execInsertText,
+  formatDateForDisplay,
+  formatDateToString,
+  formatFileSize,
+  formatNumberForDisplay,
+  getBooleanCellValue,
+  getCellEditorPlacement,
+  getCellKey,
+  getColumnLabel,
+  getColumnVariantOptions,
+  getDateCellValue,
+  getFileIcon,
+  getFilesCellValue,
+  getLineCount,
+  getNumberCellValue,
+  getOptionCellValue,
+  getOptionsCellValue,
+  getTextCellValue,
+  getUrlHref,
+  insertTextAtSelection,
+  isSameCellEditorPlacement,
+  moveCaretToEdge,
+  moveCaretToEnd,
+  parseLocalDate,
+  replaceEditableText,
+  serializeCellValue,
+} from "@/lib/data-grid-utils";
+import {
+  DataGridCell,
+  useCellFormat,
+  useCellValue,
+} from "@/components/data-grid/data-grid-cell";
+import { Badge } from "@/components/data-grid/ui/badge";
+import { Button } from "@/components/data-grid/ui/button";
+import { Calendar } from "@/components/base/calendar";
+import { Checkbox } from "@/components/data-grid/ui/checkbox";
 import {
   Command,
   CommandEmpty,
@@ -16,803 +73,365 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from "../base/command";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "../base/popover";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../base/select";
-import { Skeleton } from "../base/skeleton";
-import { Textarea } from "../base/textarea";
-import { SimpleCombobox } from "../SimpleCombobox";
-import { useBadgeOverflow } from "../../hooks/use-badge-overflow";
-import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
-import {
-  formatDateForDisplay,
-  formatDateToString,
-  formatFileSize,
-  getCellKey,
-  getFileIcon,
-  getLineCount,
-  getUrlHref,
-  parseLocalDate,
-} from "../../lib/data-grid";
-import { cn } from "../../lib/utils";
-import type { DataGridCellProps, FileCellData } from "../../types/data-grid";
-import { Input } from "../base";
+} from "@/components/data-grid/ui/command";
+import { Popover, PopoverTrigger } from "@/components/data-grid/ui/popover";
+import { Skeleton } from "@/components/data-grid/ui/skeleton";
+import { Switch } from "@/components/data-grid/ui/switch";
+import { Textarea } from "@/components/data-grid/ui/textarea";
 
-export function ShortTextCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isEditing,
-  isFocused,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as string;
-  const [value, setValue] = React.useState(initialValue);
-  const cellRef = React.useRef<HTMLDivElement>(null);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const prevIsEditingRef = React.useRef(false);
+const CELL_EDITOR_CLASS_NAME =
+  "flex w-72 flex-col gap-2.5 bg-popover text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 ring-inset outline-hidden";
+const CELL_EDITOR_COLLISION_AVOIDANCE = {
+  side: "none",
+  align: "none",
+} as const;
+// Popups in a cell editor may extend past the grid, so measure against the page.
+const VIEWPORT_BOUNDARY = typeof document === "undefined" ? undefined : document.documentElement;
+const CALENDAR_INITIAL_FOCUS = "[data-day][tabindex='0']";
+const CELL_BADGE_CLASS_NAME = "mt-0.5 mb-px h-4.25 px-1.5 py-0";
 
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue);
-    if (cellRef.current && !isEditing) {
-      cellRef.current.textContent = initialValue;
-    }
-  }
 
-  const onBlur = React.useCallback(() => {
-    // Read the current value directly from the DOM to avoid stale state
-    const currentValue = cellRef.current?.textContent ?? "";
-    if (!readOnly && currentValue !== initialValue) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: currentValue });
-    }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, rowIndex, columnId, initialValue, readOnly]);
-
-  const onInput = React.useCallback(
-    (event: React.FormEvent<HTMLDivElement>) => {
-      const currentValue = event.currentTarget.textContent ?? "";
-      setValue(currentValue);
-    },
-    [],
-  );
-
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing) {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          const currentValue = cellRef.current?.textContent ?? "";
-          if (currentValue !== initialValue) {
-            tableMeta?.onDataUpdate?.({
-              rowIndex,
-              columnId,
-              value: currentValue,
-            });
-          }
-          tableMeta?.onCellEditingStop?.({ moveToNextRow: true });
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          const currentValue = cellRef.current?.textContent ?? "";
-          if (currentValue !== initialValue) {
-            tableMeta?.onDataUpdate?.({
-              rowIndex,
-              columnId,
-              value: currentValue,
-            });
-          }
-          tableMeta?.onCellEditingStop?.({
-            direction: event.shiftKey ? "left" : "right",
-          });
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          setValue(initialValue);
-          cellRef.current?.blur();
-        }
-      } else if (
-        isFocused &&
-        !readOnly &&
-        event.key.length === 1 &&
-        !event.ctrlKey &&
-        !event.metaKey
-      ) {
-        // Handle typing to pre-fill the value when editing starts
-        setValue(event.key);
-
-        queueMicrotask(() => {
-          if (cellRef.current && cellRef.current.contentEditable === "true") {
-            cellRef.current.textContent = event.key;
-            const range = document.createRange();
-            const selection = window.getSelection();
-            range.selectNodeContents(cellRef.current);
-            range.collapse(false);
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-          }
-        });
-      }
-    },
-    [isEditing, isFocused, readOnly, initialValue, tableMeta, rowIndex, columnId],
-  );
-
-  React.useEffect(() => {
-    const wasEditing = prevIsEditingRef.current;
-    prevIsEditingRef.current = isEditing;
-
-    if (isEditing && !wasEditing && cellRef.current) {
-      cellRef.current.focus();
-
-      if (!cellRef.current.textContent && value) {
-        cellRef.current.textContent = value;
-      }
-
-      if (cellRef.current.textContent) {
-        const range = document.createRange();
-        const selection = window.getSelection();
-        range.selectNodeContents(cellRef.current);
-        range.collapse(false);
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-    }
-  }, [isEditing, value]);
-
-  const displayValue = !isEditing ? (value ?? "") : "";
+export function ShortTextCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { onCommit, onCancel, textProps } = useEditableText(props);
 
   return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
+    <DataGridCell<TData>
+      {...props}
+      onCommit={onCommit}
+      onCancel={onCancel}
+      commitOnEnter
     >
-      <div
-        role="textbox"
-        data-slot="grid-cell-content"
-        contentEditable={isEditing}
-        tabIndex={-1}
-        ref={cellRef}
-        onBlur={onBlur}
-        onInput={onInput}
-        suppressContentEditableWarning
-        className={cn("size-full overflow-hidden outline-none", {
-          "whitespace-nowrap **:inline **:whitespace-nowrap [&_br]:hidden":
-            isEditing,
-        })}
-      >
-        {displayValue}
-      </div>
-    </DataGridCellWrapper>
+      <EditableText {...textProps} />
+    </DataGridCell>
   );
 }
 
-export function LongTextCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as string;
-  const [value, setValue] = React.useState(initialValue ?? "");
+export function LongTextCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isEditing, readOnly } = props;
+  const initialValue = getTextCellValue(useCellValue(cell));
+  const { value, setDraftValue, clearDraft } = useCellDraft({
+    key: initialValue,
+    fallback: initialValue,
+    enabled: isEditing,
+  });
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const pendingCharRef = React.useRef<string | null>(null);
-  const sideOffset = -(containerRef.current?.clientHeight ?? 0);
 
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue ?? "");
-  }
+  const editStartValueRef = React.useRef(initialValue);
+  const isCancelingRef = React.useRef(false);
+  const wasEditingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (isEditing && !wasEditingRef.current) {
+      editStartValueRef.current = initialValue;
+      isCancelingRef.current = false;
+    }
+    wasEditingRef.current = isEditing;
+  }, [isEditing, initialValue]);
 
   const debouncedSave = useDebouncedCallback((newValue: string) => {
     if (!readOnly) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValue });
+      cell.setValue(newValue);
     }
   }, 300);
 
-  const onSave = React.useCallback(() => {
-    // Immediately save any pending changes and close the popover
-    if (!readOnly && value !== initialValue) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value });
-    }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, value, initialValue, rowIndex, columnId, readOnly]);
+  const onSave = React.useCallback(
+    (options?: StopEditingOptions) => {
+      debouncedSave.cancel();
+      if (isCancelingRef.current) {
+        cell.table.stopEditing(options);
+        return;
+      }
+      if (!readOnly && value !== initialValue) {
+        cell.setValue(value);
+      }
+      clearDraft();
+      cell.table.stopEditing(options);
+    },
+    [cell, value, initialValue, readOnly, debouncedSave, clearDraft],
+  );
 
   const onCancel = React.useCallback(() => {
-    // Restore the original value
-    setValue(initialValue ?? "");
-    if (!readOnly) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: initialValue });
+    debouncedSave.cancel();
+    isCancelingRef.current = true;
+    clearDraft();
+    const editStartValue = editStartValueRef.current;
+    if (!readOnly && getTextCellValue(cell.getValue()) !== editStartValue) {
+      cell.setValue(editStartValue);
     }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, initialValue, rowIndex, columnId, readOnly]);
+    cell.table.stopEditing();
+  }, [cell, readOnly, debouncedSave, clearDraft]);
 
   const onOpenChange = React.useCallback(
-    (open: boolean) => {
+    (open: boolean, reason: PopoverPrimitive.Root.ChangeEventReason) => {
       if (open && !readOnly) {
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
+        cell.startEditing();
+      } else if (reason === "escape-key") {
+        onCancel();
       } else {
-        // Immediately save any pending changes when closing
-        if (!readOnly && value !== initialValue) {
-          tableMeta?.onDataUpdate?.({ rowIndex, columnId, value });
+        onSave();
+      }
+    },
+    [cell, readOnly, onSave, onCancel],
+  );
+
+  const onOpenFocus = React.useCallback(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    textarea.focus({ preventScroll: true });
+    const length = textarea.value.length;
+    textarea.setSelectionRange(length, length);
+
+    const pendingChar = getPendingChar(cell);
+    if (pendingChar) {
+      requestAnimationFrame(() => {
+        const textarea = textareaRef.current;
+        if (textarea && activeElement(ownerDocument(textarea)) === textarea) {
+          insertTextAtSelection(textarea, pendingChar);
+          textarea.scrollTop = textarea.scrollHeight;
         }
-        tableMeta?.onCellEditingStop?.();
-      }
-    },
-    [tableMeta, value, initialValue, rowIndex, columnId, readOnly],
-  );
-
-  const onOpenAutoFocus: NonNullable<
-    React.ComponentProps<typeof PopoverContent>["onOpenAutoFocus"]
-  > = React.useCallback((event) => {
-    event.preventDefault();
-    if (textareaRef.current) {
-      textareaRef.current.focus();
-      const length = textareaRef.current.value.length;
-      textareaRef.current.setSelectionRange(length, length);
-
-      // Insert pending character using execCommand so it's part of undo history
-      // Use requestAnimationFrame to ensure focus has fully settled
-      if (pendingCharRef.current) {
-        const char = pendingCharRef.current;
-        pendingCharRef.current = null;
-        requestAnimationFrame(() => {
-          if (
-            textareaRef.current &&
-            document.activeElement === textareaRef.current
-          ) {
-            document.execCommand("insertText", false, char);
-            textareaRef.current.scrollTop = textareaRef.current.scrollHeight;
-          }
-        });
-      } else {
-        textareaRef.current.scrollTop = textareaRef.current.scrollHeight;
-      }
+      });
+    } else {
+      textarea.scrollTop = textarea.scrollHeight;
     }
-  }, []);
+  }, [cell]);
 
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (
-        isFocused &&
-        !isEditing &&
-        !readOnly &&
-        event.key.length === 1 &&
-        !event.ctrlKey &&
-        !event.metaKey
-      ) {
-        // Store the character to be inserted after textarea focuses
-        // This ensures it's part of the textarea's undo history
-        pendingCharRef.current = event.key;
-      }
-    },
-    [isFocused, isEditing, readOnly],
-  );
-
-  const onBlur = React.useCallback(() => {
-    // Immediately save any pending changes on blur
-    if (!readOnly && value !== initialValue) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value });
-    }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, value, initialValue, rowIndex, columnId, readOnly]);
+  const onBlur = React.useCallback(() => onSave(), [onSave]);
 
   const onChange = React.useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
       const newValue = event.target.value;
-      setValue(newValue);
+      setDraftValue(newValue);
       debouncedSave(newValue);
     },
-    [debouncedSave],
-  );
-
-  const onKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCancel();
-      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        onSave();
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-        // Save any pending changes
-        if (value !== initialValue) {
-          tableMeta?.onDataUpdate?.({ rowIndex, columnId, value });
-        }
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-        return;
-      }
-      // Stop propagation to prevent grid navigation
-      event.stopPropagation();
-    },
-    [onSave, onCancel, value, initialValue, tableMeta, rowIndex, columnId],
+    [debouncedSave, setDraftValue],
   );
 
   return (
-    <Popover open={isEditing} onOpenChange={onOpenChange}>
-      <PopoverAnchor asChild>
-        <DataGridCellWrapper<TData>
-          ref={containerRef}
-          cell={cell}
-          tableMeta={tableMeta}
-          rowIndex={rowIndex}
-          columnId={columnId}
-          rowHeight={rowHeight}
-          isEditing={isEditing}
-          isFocused={isFocused}
-          isSelected={isSelected}
-          isSearchMatch={isSearchMatch}
-          isActiveSearchMatch={isActiveSearchMatch}
-          readOnly={readOnly}
-          onKeyDown={onWrapperKeyDown}
-        >
-          <span data-slot="grid-cell-content">{value}</span>
-        </DataGridCellWrapper>
-      </PopoverAnchor>
-      <PopoverContent
-        data-grid-cell-editor=""
-        align="start"
-        side="bottom"
-        sideOffset={sideOffset}
-        className="w-[400px] rounded-none p-0"
-        onOpenAutoFocus={onOpenAutoFocus}
+    <DataGridCell<TData>
+      {...props}
+      ref={containerRef}
+      onCommit={onSave}
+      onCancel={onCancel}
+    >
+      <CellEditorPopover
+        cell={cell}
+        open={isEditing}
+        readOnly={readOnly}
+        containerRef={containerRef}
+        className="w-100"
+        onOpenChange={onOpenChange}
+        onOpenFocus={onOpenFocus}
+        overlap
       >
         <Textarea
+          aria-label={getColumnLabel(cell.column)}
           placeholder="Enter text..."
-          className="max-h-[300px] min-h-[150px] resize-none overflow-y-auto rounded-none border-0 shadow-none focus-visible:ring-1 focus-visible:ring-ring"
+          className={cn(
+            "max-h-75 min-h-37.5 resize-none overflow-y-auto rounded-none border-0 px-2 shadow-none focus-visible:ring-0 dark:bg-transparent",
+            props.rowHeight === "short" ? "pt-1" : "pt-1.75",
+          )}
           ref={textareaRef}
           value={value}
           onBlur={onBlur}
           onChange={onChange}
-          onKeyDown={onKeyDown}
         />
-      </PopoverContent>
-    </Popover>
+      </CellEditorPopover>
+      <span data-slot="data-grid-cell-content" dir="auto">
+        {value}
+      </span>
+    </DataGridCell>
   );
 }
 
-export function NumberCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as number;
-  const [value, setValue] = React.useState(String(initialValue ?? ""));
+export function NumberCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isEditing, readOnly } = props;
+  const initialValue = getNumberCellValue(useCellValue(cell));
+  const { value, setDraftValue, clearDraft } = useCellDraft({
+    key: initialValue,
+    fallback: String(initialValue ?? ""),
+    enabled: isEditing,
+  });
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const numberCellOpts = cellOpts?.variant === "number" ? cellOpts : null;
-  const min = numberCellOpts?.min;
-  const max = numberCellOpts?.max;
-  const step = numberCellOpts?.step;
-
+  const isCancelingRef = React.useRef(false);
   const prevIsEditingRef = React.useRef(false);
 
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (!Object.is(initialValue, prevInitialValueRef.current)) {
-    prevInitialValueRef.current = initialValue;
-    setValue(String(initialValue ?? ""));
-  }
+  const numberMeta = getColumnVariantOptions(cell.column, "number");
+  const min = numberMeta?.min;
+  const max = numberMeta?.max;
+  const step = numberMeta?.step;
+  const format = numberMeta?.format;
+  const { locale } = useCellFormat(cell.table);
+  const displayNumber = getNumberCellValue(value);
+  const inputMode =
+    min !== undefined && min >= 0
+      ? Number.isInteger(min) && (step === undefined || Number.isInteger(step))
+        ? "numeric"
+        : "decimal"
+      : undefined;
+
+  const onSave = React.useCallback(
+    (options?: StopEditingOptions) => {
+      const numValue = value === "" ? null : Number(value);
+      if (!readOnly && numValue !== initialValue) {
+        cell.setValue(numValue);
+      }
+      clearDraft();
+      cell.table.stopEditing(options);
+    },
+    [cell, initialValue, value, readOnly, clearDraft],
+  );
 
   const onBlur = React.useCallback(() => {
-    const numValue = value === "" ? null : Number(value);
-    if (
-      !readOnly &&
-      !Number.isNaN(numValue) &&
-      !Object.is(numValue, initialValue)
-    ) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
+    // Escape blurs too, and the typed value hasn't been cleared by then.
+    if (isCancelingRef.current) {
+      isCancelingRef.current = false;
+      cell.table.stopEditing();
+      return;
     }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, rowIndex, columnId, initialValue, value, readOnly]);
+    onSave();
+  }, [cell, onSave]);
 
   const onChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
-      setValue(event.target.value);
+      setDraftValue(event.target.value);
     },
-    [],
+    [setDraftValue],
   );
 
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing) {
-        if (event.key === "Enter") {
+  const onCancel = React.useCallback(() => {
+    clearDraft();
+    isCancelingRef.current = true;
+    inputRef.current?.blur();
+  }, [clearDraft]);
+
+  const onInputKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      const edge = getInlineNavigationEdge(event);
+      if (!edge) return;
+
+      const isPageKey = event.key === "PageUp" || event.key === "PageDown";
+      // Gecko keeps input selection private, so only block keys that scroll.
+      if (platform.engine.gecko) {
+        if (isPageKey || (platform.os.mac && !event.shiftKey)) {
           event.preventDefault();
-          const numValue = value === "" ? null : Number(value);
-          if (!Number.isNaN(numValue) && !Object.is(numValue, initialValue)) {
-            tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
-          }
-          tableMeta?.onCellEditingStop?.({ moveToNextRow: true });
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          const numValue = value === "" ? null : Number(value);
-          if (!Number.isNaN(numValue) && !Object.is(numValue, initialValue)) {
-            tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
-          }
-          tableMeta?.onCellEditingStop?.({
-            direction: event.shiftKey ? "left" : "right",
-          });
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          setValue(String(initialValue ?? ""));
-          inputRef.current?.blur();
+          event.stopPropagation();
         }
-      } else if (isFocused && !readOnly) {
-        // Handle Backspace to start editing with empty value
-        if (event.key === "Backspace") {
-          setValue("");
-        } else if (
-          /^[0-9.-]$/.test(event.key) &&
-          !event.ctrlKey &&
-          !event.metaKey
-        ) {
-          // Handle typing to pre-fill the value when editing starts
-          setValue(event.key);
-        }
+        return;
       }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      const input = event.currentTarget;
+      const selection = ownerDocument(input).getSelection();
+      if (selection && typeof selection.modify === "function") {
+        selection.modify(
+          event.shiftKey ? "extend" : "move",
+          edge === "start" ? "backward" : "forward",
+          "lineboundary",
+        );
+      }
+      input.scrollLeft =
+        edge === "start"
+          ? 0
+          : getComputedStyle(input).direction === "rtl"
+            ? -input.scrollWidth
+            : input.scrollWidth;
     },
-    [
-      isEditing,
-      isFocused,
-      readOnly,
-      initialValue,
-      tableMeta,
-      rowIndex,
-      columnId,
-      value,
-    ],
+    [],
   );
 
   React.useEffect(() => {
     const wasEditing = prevIsEditingRef.current;
     prevIsEditingRef.current = isEditing;
 
-    // Only focus when we start editing (transition from false to true)
     if (isEditing && !wasEditing && inputRef.current) {
+      isCancelingRef.current = false;
       inputRef.current.focus();
+
+      const pendingChar = getPendingChar(cell);
+      if (pendingChar) {
+        inputRef.current.select();
+        if (!execInsertText(pendingChar)) {
+          setDraftValue(pendingChar);
+        }
+      }
     }
-  }, [isEditing]);
+  }, [cell, isEditing, setDraftValue]);
 
   return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
+    <DataGridCell<TData>
+      {...props}
+      onCommit={onSave}
+      onCancel={onCancel}
+      commitOnEnter
     >
       {isEditing ? (
-        <Input
+        <input
+          aria-label={getColumnLabel(cell.column)}
           type="number"
+          inputMode={inputMode}
           ref={inputRef}
-          value={value}
           min={min}
           max={max}
           step={step}
-          className="h-full w-full rounded-none border-none bg-transparent p-0 shadow-none outline-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          onBlur={onBlur}
+          className="w-full [appearance:textfield] border-none bg-transparent p-0 outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          defaultValue={value}
           onChange={onChange}
+          onBlur={onBlur}
+          onKeyDown={onInputKeyDown}
         />
       ) : (
-        <span data-slot="grid-cell-content">{value}</span>
+        <span
+          data-slot="data-grid-cell-content"
+          dir="auto"
+          className="tabular-nums"
+        >
+          {displayNumber === null
+            ? ""
+            : formatNumberForDisplay(displayNumber, format, locale)}
+        </span>
       )}
-    </DataGridCellWrapper>
+    </DataGridCell>
   );
 }
 
-export function IntCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as number;
-  const [value, setValue] = React.useState(String(initialValue ?? ""));
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const intCellOpts = cellOpts?.variant === "int" ? cellOpts : null;
-  const min = intCellOpts?.min;
-  const max = intCellOpts?.max;
-  const step = intCellOpts?.step;
-
-  const prevIsEditingRef = React.useRef(false);
-
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (!Object.is(initialValue, prevInitialValueRef.current)) {
-    prevInitialValueRef.current = initialValue;
-    setValue(String(initialValue ?? ""));
-  }
-
-  const onBlur = React.useCallback(() => {
-    const numValue = value === "" ? null : Number(value);
-    if (
-      !readOnly &&
-      !Number.isNaN(numValue) &&
-      !Object.is(numValue, initialValue)
-    ) {
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
-    }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, rowIndex, columnId, initialValue, value, readOnly]);
-
-  const onChange = React.useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      setValue(event.target.value);
-    },
-    [],
-  );
+export function UrlCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { isEditing, isFocused } = props;
+  const { value, onCommit, onCancel, textProps } = useEditableText({
+    ...props,
+    parse: parseUrlText,
+  });
 
   const onWrapperKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing) {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          const numValue = value === "" ? null : Number(value);
-          if (!Number.isNaN(numValue) && !Object.is(numValue, initialValue)) {
-            tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
-          }
-          tableMeta?.onCellEditingStop?.({ moveToNextRow: true });
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          const numValue = value === "" ? null : Number(value);
-          if (!Number.isNaN(numValue) && !Object.is(numValue, initialValue)) {
-            tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: numValue });
-          }
-          tableMeta?.onCellEditingStop?.({
-            direction: event.shiftKey ? "left" : "right",
-          });
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          setValue(String(initialValue ?? ""));
-          inputRef.current?.blur();
-        }
-      } else if (isFocused && !readOnly) {
-        // Handle Backspace to start editing with empty value
-        if (event.key === "Backspace") {
-          setValue("");
-        } else if (
-          /^[0-9-]$/.test(event.key) &&
-          !event.ctrlKey &&
-          !event.metaKey
-        ) {
-          // Handle typing to pre-fill the value when editing starts
-          setValue(event.key);
-        }
-      }
-    },
-    [
-      isEditing,
-      isFocused,
-      readOnly,
-      initialValue,
-      tableMeta,
-      rowIndex,
-      columnId,
-      value,
-    ],
-  );
-
-  React.useEffect(() => {
-    const wasEditing = prevIsEditingRef.current;
-    prevIsEditingRef.current = isEditing;
-
-    // Only focus when we start editing (transition from false to true)
-    if (isEditing && !wasEditing && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, [isEditing]);
-
-  return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
-    >
-      {isEditing ? (
-        <Input
-          type="int"
-          ref={inputRef}
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          className="h-full w-full rounded-none border-none bg-transparent p-0 shadow-none outline-none focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          onBlur={onBlur}
-          onChange={onChange}
-        />
-      ) : (
-        <span data-slot="grid-cell-content">{value}</span>
-      )}
-    </DataGridCellWrapper>
-  );
-}
-
-export function UrlCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isEditing,
-  isFocused,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as string;
-  const [value, setValue] = React.useState(initialValue ?? "");
-  const cellRef = React.useRef<HTMLDivElement>(null);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const prevIsEditingRef = React.useRef(false);
-
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue ?? "");
-    if (cellRef.current && !isEditing) {
-      cellRef.current.textContent = initialValue ?? "";
-    }
-  }
-
-  const onBlur = React.useCallback(() => {
-    const currentValue = cellRef.current?.textContent?.trim() ?? "";
-
-    if (!readOnly && currentValue !== initialValue) {
-      tableMeta?.onDataUpdate?.({
-        rowIndex,
-        columnId,
-        value: currentValue || null,
-      });
-    }
-    tableMeta?.onCellEditingStop?.();
-  }, [tableMeta, rowIndex, columnId, initialValue, readOnly]);
-
-  const onInput = React.useCallback(
-    (event: React.FormEvent<HTMLDivElement>) => {
-      const currentValue = event.currentTarget.textContent ?? "";
-      setValue(currentValue);
-    },
-    [],
-  );
-
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing) {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          const currentValue = cellRef.current?.textContent?.trim() ?? "";
-          if (!readOnly && currentValue !== initialValue) {
-            tableMeta?.onDataUpdate?.({
-              rowIndex,
-              columnId,
-              value: currentValue || null,
-            });
-          }
-          tableMeta?.onCellEditingStop?.({ moveToNextRow: true });
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          const currentValue = cellRef.current?.textContent?.trim() ?? "";
-          if (!readOnly && currentValue !== initialValue) {
-            tableMeta?.onDataUpdate?.({
-              rowIndex,
-              columnId,
-              value: currentValue || null,
-            });
-          }
-          tableMeta?.onCellEditingStop?.({
-            direction: event.shiftKey ? "left" : "right",
-          });
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          setValue(initialValue ?? "");
-          cellRef.current?.blur();
-        }
-      } else if (
+      if (
+        !isEditing &&
         isFocused &&
-        !readOnly &&
-        event.key.length === 1 &&
-        !event.ctrlKey &&
-        !event.metaKey
+        event.key === "Enter" &&
+        (event.ctrlKey || event.metaKey)
       ) {
-        // Handle typing to pre-fill the value when editing starts
-        setValue(event.key);
-
-        queueMicrotask(() => {
-          if (cellRef.current && cellRef.current.contentEditable === "true") {
-            cellRef.current.textContent = event.key;
-            const range = document.createRange();
-            const selection = window.getSelection();
-            range.selectNodeContents(cellRef.current);
-            range.collapse(false);
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-          }
-        });
+        event.preventDefault();
+        if (!value) return;
+        const href = getUrlHref(value);
+        if (href) {
+          window.open(href, "_blank", "noopener,noreferrer");
+        } else {
+          toastDangerousUrl();
+        }
       }
     },
-    [
-      isEditing,
-      isFocused,
-      initialValue,
-      tableMeta,
-      rowIndex,
-      columnId,
-      readOnly,
-    ],
+    [isEditing, isFocused, value],
   );
 
   const onLinkClick = React.useCallback(
@@ -822,133 +441,74 @@ export function UrlCell<TData>({
         return;
       }
 
-      // Check if URL was rejected due to dangerous protocol
       const href = getUrlHref(value);
       if (!href) {
         event.preventDefault();
-        toast.error("Invalid URL", {
-          description:
-            "URL contains a dangerous protocol (javascript:, data:, vbscript:, or file:)",
-        });
+        toastDangerousUrl();
         return;
       }
 
-      // Stop propagation to prevent grid from interfering with link navigation
       event.stopPropagation();
     },
     [isEditing, value],
   );
 
-  React.useEffect(() => {
-    const wasEditing = prevIsEditingRef.current;
-    prevIsEditingRef.current = isEditing;
-
-    if (isEditing && !wasEditing && cellRef.current) {
-      cellRef.current.focus();
-
-      if (!cellRef.current.textContent && value) {
-        cellRef.current.textContent = value;
-      }
-
-      if (cellRef.current.textContent) {
-        const range = document.createRange();
-        const selection = window.getSelection();
-        range.selectNodeContents(cellRef.current);
-        range.collapse(false);
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-    }
-  }, [isEditing, value]);
-
-  const displayValue = !isEditing ? (value ?? "") : "";
+  const displayValue = isEditing ? "" : value;
   const urlHref = displayValue ? getUrlHref(displayValue) : "";
   const isDangerousUrl = displayValue && !urlHref;
 
   return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
+    <DataGridCell<TData>
+      {...props}
+      onCommit={onCommit}
+      onCancel={onCancel}
       onKeyDown={onWrapperKeyDown}
+      commitOnEnter
     >
       {!isEditing && displayValue ? (
         <div
-          data-slot="grid-cell-content"
+          data-slot="data-grid-cell-content"
+          dir="auto"
           className="size-full overflow-hidden"
         >
           <a
             data-focused={isFocused && !isDangerousUrl ? "" : undefined}
             data-invalid={isDangerousUrl ? "" : undefined}
+            tabIndex={-1}
             href={urlHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="truncate text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary/60 data-invalid:cursor-not-allowed data-focused:text-foreground data-invalid:text-destructive data-focused:decoration-foreground/50 data-invalid:decoration-destructive/50 data-focused:hover:decoration-foreground/70 data-invalid:hover:decoration-destructive/70"
+            className="truncate text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary/60 data-focused:text-foreground data-focused:decoration-foreground/50 data-focused:hover:decoration-foreground/70 data-invalid:cursor-not-allowed data-invalid:text-destructive data-invalid:decoration-destructive/50 data-invalid:hover:decoration-destructive/70"
             onClick={onLinkClick}
           >
             {displayValue}
           </a>
         </div>
       ) : (
-        <div
-          role="textbox"
-          data-slot="grid-cell-content"
-          contentEditable={isEditing}
-          tabIndex={-1}
-          ref={cellRef}
-          onBlur={onBlur}
-          onInput={onInput}
-          suppressContentEditableWarning
-          className={cn("size-full overflow-hidden outline-none", {
-            "whitespace-nowrap **:inline **:whitespace-nowrap [&_br]:hidden":
-              isEditing,
-          })}
-        >
-          {displayValue}
-        </div>
+        <EditableText {...textProps} />
       )}
-    </DataGridCellWrapper>
+    </DataGridCell>
   );
 }
 
-export function CheckboxCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: Omit<DataGridCellProps<TData>, "isEditing">) {
-  const initialValue = cell.getValue() as boolean;
-  const [value, setValue] = React.useState(Boolean(initialValue));
+export function BooleanCell<TData extends RowData>(
+  props: Omit<DataGridCellProps<TData>, "isEditing">,
+) {
+  const { cell, isFocused, readOnly } = props;
+  const value = getBooleanCellValue(useCellValue(cell));
+  const control =
+    getColumnVariantOptions(cell.column, "boolean")?.control ?? "checkbox";
   const containerRef = React.useRef<HTMLDivElement>(null);
-
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(Boolean(initialValue));
-  }
+  const mouseDownStateRef = React.useRef<
+    "focused" | "unfocused" | "dragged" | null
+  >(null);
 
   const onCheckedChange = React.useCallback(
     (checked: boolean) => {
       if (readOnly) return;
-      setValue(checked);
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: checked });
+      cell.setValue(checked);
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [cell, readOnly],
   );
 
   const onWrapperKeyDown = React.useCallback(
@@ -958,22 +518,6 @@ export function CheckboxCell<TData>({
         !readOnly &&
         (event.key === " " || event.key === "Enter")
       ) {
-        event.preventDefault();
-        event.stopPropagation();
-        onCheckedChange(!value);
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-      }
-    },
-    [isFocused, value, onCheckedChange, tableMeta, readOnly],
-  );
-
-  const onWrapperClick = React.useCallback(
-    (event: React.MouseEvent) => {
-      if (isFocused && !readOnly) {
         event.preventDefault();
         event.stopPropagation();
         onCheckedChange(!value);
@@ -982,81 +526,301 @@ export function CheckboxCell<TData>({
     [isFocused, value, onCheckedChange, readOnly],
   );
 
-  const onCheckboxClick = React.useCallback((event: React.MouseEvent) => {
+  const onWrapperMouseDown = React.useCallback(
+    (event: React.MouseEvent) => {
+      if (event.button !== 0) return;
+      mouseDownStateRef.current =
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        isFocused &&
+        !cell.table.getHasCellRangeSelection() &&
+        !cell.table.getHasRowSelection()
+          ? "focused"
+          : "unfocused";
+    },
+    [cell, isFocused],
+  );
+
+  const onWrapperMouseLeave = React.useCallback(() => {
+    if (
+      mouseDownStateRef.current === "focused" &&
+      cell.table.getCellDragAnchor()
+    ) {
+      mouseDownStateRef.current = "dragged";
+    }
+  }, [cell]);
+
+  const onWrapperClick = React.useCallback(
+    (event: React.MouseEvent) => {
+      const mouseDownState = mouseDownStateRef.current;
+      mouseDownStateRef.current = null;
+      if (readOnly || mouseDownState === "unfocused") return;
+      if (mouseDownState === null && !isFocused) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (mouseDownState !== "dragged") onCheckedChange(!value);
+    },
+    [isFocused, value, onCheckedChange, readOnly],
+  );
+
+  const onControlClick = React.useCallback((event: React.MouseEvent) => {
     event.stopPropagation();
   }, []);
 
-  const onCheckboxMouseDown = React.useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
+  const onControlMouseDown = React.useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
       event.stopPropagation();
+      event.preventDefault();
+      mouseDownStateRef.current = null;
+      cell.table.clearRowSelection();
+      cell.table.setFocusedCell(cell.row.id, cell.column.id);
+      cell.table.setEditingCell(null);
+      containerRef.current?.focus();
     },
-    [],
+    [cell],
   );
 
-  const onCheckboxDoubleClick = React.useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
+  const onControlDoubleClick = React.useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
       event.stopPropagation();
     },
     [],
   );
 
   return (
-    <DataGridCellWrapper<TData>
+    <DataGridCell<TData>
+      {...props}
       ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
       isEditing={false}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      className="flex size-full justify-center"
+      onMouseDown={onWrapperMouseDown}
+      onMouseLeave={onWrapperMouseLeave}
       onClick={onWrapperClick}
       onKeyDown={onWrapperKeyDown}
+      className="flex size-full justify-center"
     >
-      <Checkbox
-        checked={value}
-        onCheckedChange={onCheckedChange}
-        disabled={readOnly}
-        className="border-primary"
-        onClick={onCheckboxClick}
-        onMouseDown={onCheckboxMouseDown}
-        onDoubleClick={onCheckboxDoubleClick}
-      />
-    </DataGridCellWrapper>
+      {control === "switch" ? (
+        <Switch
+          aria-label={getColumnLabel(cell.column)}
+          tabIndex={-1}
+          size="sm"
+          checked={value}
+          onCheckedChange={onCheckedChange}
+          onClick={onControlClick}
+          onMouseDown={onControlMouseDown}
+          onDoubleClick={onControlDoubleClick}
+          disabled={readOnly}
+        />
+      ) : (
+        <Checkbox
+          aria-label={getColumnLabel(cell.column)}
+          tabIndex={-1}
+          className="border-primary"
+          checked={value}
+          onCheckedChange={onCheckedChange}
+          onClick={onControlClick}
+          onMouseDown={onControlMouseDown}
+          onDoubleClick={onControlDoubleClick}
+          disabled={readOnly}
+        />
+      )}
+    </DataGridCell>
   );
 }
 
-/** A cell that fires a row-scoped callback (e.g. delete) — not a stored value, so `cell.getValue()` is unused. */
-export function ActionCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: Omit<DataGridCellProps<TData>, "isEditing">) {
+const NO_OPTIONS: ColumnSelectOption[] = [];
+
+export function SelectCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isEditing, readOnly } = props;
+  const value = getOptionCellValue(useCellValue(cell));
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const { icon: Icon, label, onAction } =
-    cellOpts?.variant === "action"
-      ? cellOpts
-      : { icon: undefined, label: undefined, onAction: undefined };
+  const commandRef = React.useRef<HTMLDivElement>(null);
+  const options =
+    getColumnVariantOptions(cell.column, "select")?.options ?? NO_OPTIONS;
+
+  const onValueChange = React.useCallback(
+    (newValue: string) => {
+      if (readOnly) return;
+      cell.setValue(newValue);
+      cell.table.stopEditing();
+    },
+    [cell, readOnly],
+  );
+
+  const onOpenFocus = React.useCallback(() => {
+    commandRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const displayLabel = value ? getOptionLabel(options, value) : null;
+
+  return (
+    <DataGridCell<TData>
+      {...props}
+      ref={containerRef}
+      onMouseDown={isEditing ? onEditingCellMouseDown : undefined}
+    >
+      <CellEditorPopover
+        cell={cell}
+        open={isEditing}
+        readOnly={readOnly}
+        containerRef={containerRef}
+        className="w-(--anchor-width) min-w-36"
+        onOpenFocus={onOpenFocus}
+      >
+        <Command
+          ref={commandRef}
+          tabIndex={-1}
+          className="bg-transparent p-px outline-none"
+          defaultValue={value ?? undefined}
+          loop
+        >
+          <CommandList>
+            <CommandGroup className="p-1.5">
+              {options.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  keywords={[option.label]}
+                  data-checked={option.value === value}
+                  onSelect={onValueChange}
+                >
+                  <span>{option.label}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </CellEditorPopover>
+      {displayLabel ? (
+        <Badge
+          data-slot="data-grid-cell-content"
+          dir="auto"
+          variant="secondary"
+          className="mt-0.5 mb-px h-auto px-1.5 py-0 leading-3.75 whitespace-pre-wrap"
+        >
+          {displayLabel}
+        </Badge>
+      ) : null}
+    </DataGridCell>
+  );
+}
+
+function resolveComboboxOptions<TData extends RowData>(
+  cell: DataGridCellProps<TData>["cell"],
+): ColumnSelectOption[] {
+  const options = getColumnVariantOptions(cell.column, "combobox")?.options;
+  if (!options) return NO_OPTIONS;
+  return typeof options === "function"
+    ? options(cell.row.original, cell.row.index)
+    : options;
+}
+
+export function ComboboxCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isEditing, readOnly } = props;
+  const value = getOptionCellValue(useCellValue(cell));
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef<HTMLDivElement>(null);
+  const options = resolveComboboxOptions(cell);
+
+  const comboboxOptions = React.useMemo(
+    () => options.map(({ value: optionValue, label }) => ({ value: optionValue, label })),
+    [options],
+  );
+
+  const onValueChange = React.useCallback(
+    (newValue: string) => {
+      if (readOnly) return;
+      cell.setValue(newValue);
+      cell.table.stopEditing();
+    },
+    [cell, readOnly],
+  );
+
+  // Escape cancels the edit; left to the combobox it would clear the value.
+  const onEditorKeyDown = React.useCallback(
+    (event: React.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cell.table.stopEditing();
+    },
+    [cell],
+  );
+
+  // Put the caret after a seeded character so typing continues from it.
+  const onOpenFocus = React.useCallback(() => {
+    const input = editorRef.current?.querySelector("input");
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    // A seeded character continues from the caret; otherwise typing replaces
+    // the selected label instead of appending to it.
+    if (getPendingChar(cell)) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    } else {
+      input.select();
+    }
+  }, [cell]);
+
+  const selected = value
+    ? options.find((option) => option.value === value)
+    : undefined;
+  const displayLabel = value ? (selected?.shortLabel ?? selected?.label ?? value) : null;
+
+  return (
+    <DataGridCell<TData>
+      {...props}
+      ref={containerRef}
+      onMouseDown={isEditing ? onEditingCellMouseDown : undefined}
+    >
+      <CellEditorPopover
+        cell={cell}
+        open={isEditing}
+        readOnly={readOnly}
+        containerRef={containerRef}
+        className="w-(--anchor-width) min-w-52 p-1"
+        onOpenFocus={onOpenFocus}
+      >
+        <div ref={editorRef} onKeyDownCapture={onEditorKeyDown}>
+          <SimpleCombobox
+            options={comboboxOptions}
+            value={value ?? ""}
+            onValueChange={onValueChange}
+            placeholder="Search…"
+            defaultOpen
+            defaultInputValue={getPendingChar(cell) ?? undefined}
+            collisionBoundary={VIEWPORT_BOUNDARY}
+          />
+        </div>
+      </CellEditorPopover>
+      {displayLabel ? (
+        <span
+          data-slot="data-grid-cell-content"
+          dir="auto"
+          className="truncate"
+        >
+          {displayLabel}
+        </span>
+      ) : null}
+    </DataGridCell>
+  );
+}
+
+export function ActionCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isFocused, readOnly } = props;
+  const action = getColumnVariantOptions(cell.column, "action");
 
   const triggerAction = React.useCallback(() => {
-    if (readOnly || !onAction) return;
-    onAction(cell.row.original, rowIndex);
-  }, [readOnly, onAction, cell.row.original, rowIndex]);
+    if (readOnly || !action) return;
+    action.onAction(cell.row.original, cell.row.index);
+  }, [readOnly, action, cell]);
 
-  const onWrapperKeyDown = React.useCallback(
+  const onKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (
         isFocused &&
@@ -1066,421 +830,89 @@ export function ActionCell<TData>({
         event.preventDefault();
         event.stopPropagation();
         triggerAction();
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
       }
     },
-    [isFocused, readOnly, triggerAction, tableMeta],
+    [isFocused, readOnly, triggerAction],
   );
 
-  const onWrapperClick = React.useCallback(
+  const onClick = React.useCallback(
     (event: React.MouseEvent) => {
-      if (!readOnly) {
-        event.preventDefault();
-        event.stopPropagation();
-        triggerAction();
-      }
+      if (readOnly) return;
+      event.preventDefault();
+      event.stopPropagation();
+      triggerAction();
     },
     [readOnly, triggerAction],
   );
 
-  if (!Icon) return null;
+  if (!action) return null;
+  const Icon = action.icon;
 
   return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={false}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      className="flex size-full items-center justify-center"
-      aria-label={label}
-      onClick={onWrapperClick}
-      onKeyDown={onWrapperKeyDown}
+    <DataGridCell<TData>
+      {...props}
+      aria-label={action.label}
+      className="flex items-center justify-center p-0"
+      onClick={onClick}
+      onKeyDown={onKeyDown}
     >
-      <Icon
-        aria-hidden="true"
-        className={cn("size-4", readOnly && "opacity-40")}
-      />
-    </DataGridCellWrapper>
+      <Icon className={cn("size-4", readOnly && "opacity-40")} />
+    </DataGridCell>
   );
 }
 
-export function SelectCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = (cell.getValue() ?? undefined) as string | undefined;
-
-  const [value, setValue] = React.useState(initialValue);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const options = React.useMemo(
-    () => (cellOpts?.variant === "select" ? cellOpts.options : []),
-    [cellOpts],
-  );
-  const optionByValue = React.useMemo(
-    () => new Map(options.map((option) => [option.value, option])),
-    [options],
+export function MultiSelectCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, width, rowHeight, isEditing, readOnly } = props;
+  const rowId = cell.row.id;
+  const columnId = cell.column.id;
+  const rawValue = useCellValue(cell);
+  const cellValue = React.useMemo(
+    () => getOptionsCellValue(rawValue),
+    [rawValue],
   );
 
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue);
-  }
+  const cellKey = getCellKey(rowId, columnId);
 
-  const onValueChange = React.useCallback(
-    (newValue: string) => {
-      if (readOnly) return;
-      setValue(newValue);
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValue });
-      tableMeta?.onCellEditingStop?.();
-    },
-    [tableMeta, rowIndex, columnId, readOnly],
-  );
-
-  const onOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (open && !readOnly) {
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else {
-        tableMeta?.onCellEditingStop?.();
-      }
-    },
-    [tableMeta, rowIndex, columnId, readOnly],
-  );
-
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing && event.key === "Escape") {
-        event.preventDefault();
-        setValue(initialValue);
-        tableMeta?.onCellEditingStop?.();
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-      }
-    },
-    [isEditing, isFocused, initialValue, tableMeta],
-  );
-
-  const displayLabel = value
-    ? (optionByValue.get(value)?.label ?? value)
-    : null;
-
-  return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
-    >
-      {isEditing ? (
-        <Select
-          value={value}
-          onValueChange={onValueChange}
-          open={isEditing}
-          onOpenChange={onOpenChange}
-        >
-          <SelectTrigger
-            size="sm"
-            className="size-full items-start border-none p-0 shadow-none focus-visible:ring-0 dark:bg-transparent [&_svg]:hidden"
-          >
-            {displayLabel ? (
-              <Badge
-                variant="secondary"
-                className="whitespace-pre-wrap px-1.5 py-px"
-              >
-                <SelectValue />
-              </Badge>
-            ) : (
-              <SelectValue />
-            )}
-          </SelectTrigger>
-          <SelectContent
-            data-grid-cell-editor=""
-            // compensate for the wrapper padding
-            align="start"
-            alignOffset={-8}
-            sideOffset={-8}
-            className="min-w-[calc(var(--radix-select-trigger-width)+16px)]"
-          >
-            <SelectGroup>
-              {options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      ) : displayLabel ? (
-        <span
-          data-slot="grid-cell-content"
-          className="flex size-full items-center truncate"
-        >
-          {displayLabel}
-        </span>
-      ) : null}
-    </DataGridCellWrapper>
-  );
-}
-
-export function ComboboxCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as string;
-  const [value, setValue] = React.useState(initialValue);
-  const [pendingChar, setPendingChar] = React.useState<string | null>(null);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const popoverContentRef = React.useRef<HTMLDivElement>(null);
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const options = React.useMemo(() => {
-    if (cellOpts?.variant !== "combobox") return [];
-    return typeof cellOpts.options === "function"
-      ? cellOpts.options(cell.row.original, cell.row.index)
-      : cellOpts.options;
-  }, [cellOpts, cell.row.original, cell.row.index]);
-  const optionByValue = React.useMemo(
-    () => new Map(options.map((option) => [option.value, option])),
-    [options],
-  );
-
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue);
-  }
-
-  const onValueChange = React.useCallback(
-    (newValue: string) => {
-      if (readOnly) return;
-      setValue(newValue);
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValue });
-      tableMeta?.onCellEditingStop?.();
-    },
-    [tableMeta, rowIndex, columnId, readOnly],
-  );
-
-  const onOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (open && !readOnly) {
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else {
-        setPendingChar(null);
-        tableMeta?.onCellEditingStop?.();
-      }
-    },
-    [tableMeta, rowIndex, columnId, readOnly],
-  );
-
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing && event.key === "Escape") {
-        event.preventDefault();
-        setValue(initialValue);
-        tableMeta?.onCellEditingStop?.();
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-      } else if (
-        isFocused &&
-        !isEditing &&
-        !readOnly &&
-        event.key.length === 1 &&
-        !event.ctrlKey &&
-        !event.metaKey
-      ) {
-        // Seed the popover's search input with the character that opened it —
-        // the shared cell wrapper otherwise swallows this keystroke (it just
-        // preventDefaults and starts editing), same fix as LongTextCell.
-        setPendingChar(event.key);
-      }
-    },
-    [isEditing, isFocused, readOnly, initialValue, tableMeta],
-  );
-
-  // The combobox's own autofocus selects the seeded text (it's built to let a
-  // click-to-open user overwrite the current value). For a typed-char open we
-  // want the opposite — cursor after the char, ready to keep typing — so take
-  // over focus and collapse the selection once the default focus has landed.
-  const onPopoverOpenAutoFocus = React.useCallback((event: Event) => {
-    event.preventDefault();
-    requestAnimationFrame(() => {
-      const input = popoverContentRef.current?.querySelector("input");
-      if (input) {
-        input.focus();
-        const length = input.value.length;
-        input.setSelectionRange(length, length);
-      }
-    });
-  }, []);
-
-  const selectedOption = optionByValue.get(value);
-  const displayLabel = selectedOption?.shortLabel ?? selectedOption?.label ?? value;
-
-  return (
-    <DataGridCellWrapper<TData>
-      ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
-    >
-      <Popover open={isEditing} onOpenChange={onOpenChange}>
-        <PopoverAnchor asChild>
-          <span
-            data-slot="grid-cell-content"
-            className="flex size-full items-center overflow-hidden"
-          >
-            {displayLabel && (
-              <span className="truncate">{displayLabel}</span>
-            )}
-          </span>
-        </PopoverAnchor>
-        {isEditing && (
-          <PopoverContent
-            ref={popoverContentRef}
-            data-grid-cell-editor=""
-            align="start"
-            alignOffset={-8}
-            sideOffset={-8}
-            className="w-[240px] p-1"
-            onOpenAutoFocus={onPopoverOpenAutoFocus}
-          >
-            <SimpleCombobox
-              options={options}
-              value={value}
-              onValueChange={onValueChange}
-              placeholder="Search…"
-              defaultOpen
-              defaultInputValue={pendingChar ?? undefined}
-            />
-          </PopoverContent>
-        )}
-      </Popover>
-    </DataGridCellWrapper>
-  );
-}
-
-export function MultiSelectCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const cellValue = React.useMemo(() => {
-    const value = cell.getValue() as string[];
-    return value ?? [];
-  }, [cell]);
-
-  const cellKey = getCellKey(rowIndex, columnId);
-  const prevCellKeyRef = React.useRef(cellKey);
-
-  const [selectedValues, setSelectedValues] =
-    React.useState<string[]>(cellValue);
-  const [searchValue, setSearchValue] = React.useState("");
+  const {
+    value: selectedValues,
+    setDraftValue: setDraftValues,
+    clearDraft,
+  } = useCellDraft({ key: cellValue, fallback: cellValue });
+  const {
+    value: searchValue,
+    setDraftValue: onSearchValueChange,
+    clearDraft: clearSearch,
+  } = useCellDraft({ key: cellKey, fallback: "" });
   const containerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const options = React.useMemo(() => {
-    if (cellOpts?.variant !== "multi-select") return [];
-    return typeof cellOpts.options === "function"
-      ? cellOpts.options(cell.row.original, cell.row.index)
-      : cellOpts.options;
-  }, [cellOpts, cell.row.original, cell.row.index]);
-  const optionByValue = React.useMemo(
-    () => new Map(options.map((option) => [option.value, option])),
-    [options],
+  const options =
+    getColumnVariantOptions(cell.column, "multi-select")?.options ?? NO_OPTIONS;
+
+  const commitValues = React.useCallback(
+    (newValues: string[]) => {
+      setDraftValues(newValues);
+      queueMicrotask(() => {
+        cell.setValue(newValues);
+        clearDraft();
+        inputRef.current?.focus({ preventScroll: true });
+      });
+    },
+    [cell, setDraftValues, clearDraft],
   );
-  const sideOffset = -(containerRef.current?.clientHeight ?? 0);
-
-  const prevCellValueRef = React.useRef(cellValue);
-  if (cellValue !== prevCellValueRef.current) {
-    prevCellValueRef.current = cellValue;
-    setSelectedValues(cellValue);
-  }
-
-  if (prevCellKeyRef.current !== cellKey) {
-    prevCellKeyRef.current = cellKey;
-    setSearchValue("");
-  }
 
   const onValueChange = React.useCallback(
     (value: string) => {
       if (readOnly) return;
-      let newValues: string[] = [];
-      setSelectedValues((curr) => {
-        newValues = curr.includes(value)
-          ? curr.filter((v) => v !== value)
-          : [...curr, value];
-        return newValues;
-      });
-      queueMicrotask(() => {
-        tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValues });
-        inputRef.current?.focus();
-      });
-      setSearchValue("");
+      commitValues(
+        selectedValues.includes(value)
+          ? selectedValues.filter((v) => v !== value)
+          : [...selectedValues, value],
+      );
+      clearSearch();
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [readOnly, commitValues, selectedValues, clearSearch],
   );
 
   const removeValue = React.useCallback(
@@ -1488,89 +920,62 @@ export function MultiSelectCell<TData>({
       if (readOnly) return;
       event?.stopPropagation();
       event?.preventDefault();
-      let newValues: string[] = [];
-      setSelectedValues((curr) => {
-        newValues = curr.filter((v) => v !== valueToRemove);
-        return newValues;
-      });
-      queueMicrotask(() => {
-        tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValues });
-        inputRef.current?.focus();
-      });
+      commitValues(selectedValues.filter((v) => v !== valueToRemove));
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [readOnly, commitValues, selectedValues],
   );
 
   const clearAll = React.useCallback(() => {
     if (readOnly) return;
-    setSelectedValues([]);
-    tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: [] });
-    queueMicrotask(() => inputRef.current?.focus());
-  }, [tableMeta, rowIndex, columnId, readOnly]);
+    clearDraft();
+    cell.setValue([]);
+    queueMicrotask(() => inputRef.current?.focus({ preventScroll: true }));
+  }, [cell, readOnly, clearDraft]);
 
   const onOpenChange = React.useCallback(
     (open: boolean) => {
-      if (open && !readOnly) {
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else {
-        setSearchValue("");
-        tableMeta?.onCellEditingStop?.();
-      }
+      if (!open) clearSearch();
+      setCellEditing(cell, open, readOnly);
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [cell, readOnly, clearSearch],
   );
 
-  const onOpenAutoFocus: NonNullable<
-    React.ComponentProps<typeof PopoverContent>["onOpenAutoFocus"]
-  > = React.useCallback((event) => {
-    event.preventDefault();
-    inputRef.current?.focus();
+  const onOpenFocus = React.useCallback(() => {
+    inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing && event.key === "Escape") {
-        event.preventDefault();
-        setSelectedValues(cellValue);
-        setSearchValue("");
-        tableMeta?.onCellEditingStop?.();
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        setSearchValue("");
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-      }
+  const onCommit = React.useCallback(
+    (options?: StopEditingOptions) => {
+      clearSearch();
+      cell.table.stopEditing(options);
     },
-    [isEditing, isFocused, cellValue, tableMeta],
+    [cell, clearSearch],
   );
+
+  const onCancel = React.useCallback(() => {
+    clearDraft();
+    clearSearch();
+    cell.table.stopEditing();
+  }, [cell, clearDraft, clearSearch]);
 
   const onInputKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
       if (event.key === "Backspace" && searchValue === "") {
         event.preventDefault();
-        let newValues: string[] | null = null;
-        setSelectedValues((curr) => {
-          if (curr.length === 0) return curr;
-          newValues = curr.slice(0, -1);
-          return newValues;
-        });
-        queueMicrotask(() => {
-          if (newValues !== null) {
-            tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: newValues });
-          }
-          inputRef.current?.focus();
-        });
-      }
-      if (event.key === "Escape") {
-        event.stopPropagation();
+        if (selectedValues.length > 0) {
+          commitValues(selectedValues.slice(0, -1));
+        } else {
+          queueMicrotask(() =>
+            inputRef.current?.focus({ preventScroll: true }),
+          );
+        }
       }
     },
-    [searchValue, tableMeta, rowIndex, columnId],
+    [searchValue, selectedValues, commitValues],
   );
 
   const displayLabels = selectedValues
-    .map((val) => optionByValue.get(val)?.label ?? val)
+    .map((value) => getOptionLabel(options, value))
     .filter(Boolean);
 
   const selectedValuesSet = React.useMemo(
@@ -1584,647 +989,408 @@ export function MultiSelectCell<TData>({
     useBadgeOverflow({
       items: displayLabels,
       getLabel: (label) => label,
-      containerRef,
+      containerWidth: width,
       lineCount,
     });
 
   return (
-    <DataGridCellWrapper<TData>
+    <DataGridCell<TData>
+      {...props}
       ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
+      onCommit={onCommit}
+      onCancel={onCancel}
     >
       {isEditing ? (
-        <Popover open={isEditing} onOpenChange={onOpenChange}>
-          <PopoverAnchor asChild>
-            <div className="absolute inset-0" />
-          </PopoverAnchor>
-          <PopoverContent
-            data-grid-cell-editor=""
-            align="start"
-            sideOffset={sideOffset}
-            className="w-[300px] rounded-none p-0"
-            onOpenAutoFocus={onOpenAutoFocus}
-          >
-            <Command className="**:data-[slot=command-input-wrapper]:h-auto **:data-[slot=command-input-wrapper]:border-none **:data-[slot=command-input-wrapper]:p-0 [&_[data-slot=command-input-wrapper]_svg]:hidden">
-              <div className="flex min-h-9 flex-wrap items-center gap-1 border-b px-3 py-1.5">
-                {selectedValues.map((value) => {
-                  const label = optionByValue.get(value)?.label ?? value;
+        <CellEditorPopover
+          cell={cell}
+          open={isEditing}
+          readOnly={readOnly}
+          containerRef={containerRef}
+          className="w-75 min-w-(--anchor-width)"
+          onOpenChange={onOpenChange}
+          onOpenFocus={onOpenFocus}
+          overlap
+        >
+          <Command className="bg-transparent p-px **:data-[slot=command-input-wrapper]:min-w-16 **:data-[slot=command-input-wrapper]:flex-1 **:data-[slot=command-input-wrapper]:p-0 **:data-[slot=input-group]:h-auto! **:data-[slot=input-group]:rounded-none! **:data-[slot=input-group]:border-none **:data-[slot=input-group]:bg-transparent **:data-[slot=input-group-addon]:hidden **:data-[slot=input-group]:dark:bg-transparent">
+            <div className="flex flex-wrap items-center gap-1 border-b px-3.5 py-2 has-data-[slot=badge]:px-1.75">
+              {selectedValues.map((value) => {
+                const label = getOptionLabel(options, value);
+
+                return (
+                  <Badge
+                    key={value}
+                    variant="secondary"
+                    className="gap-1 px-1.5 py-px"
+                  >
+                    {label}
+                    <button
+                      aria-label={`Remove ${label}`}
+                      type="button"
+                      onClick={(event) => removeValue(value, event)}
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }}
+                    >
+                      <X
+                        className="size-3"
+                      />
+                    </button>
+                  </Badge>
+                );
+              })}
+              <CommandInput
+                aria-label={`Search ${getColumnLabel(cell.column)}`}
+                ref={inputRef}
+                value={searchValue}
+                onValueChange={onSearchValueChange}
+                onKeyDown={onInputKeyDown}
+                placeholder={
+                  selectedValues.length > 0 ? undefined : "Search..."
+                }
+                className="p-0! placeholder:text-muted-foreground pointer-coarse:text-base"
+              />
+            </div>
+            <CommandList className="max-h-full">
+              <CommandEmpty>No options found.</CommandEmpty>
+              <CommandGroup className="max-h-75 scroll-py-1.5 overflow-x-hidden overflow-y-auto p-1.5">
+                {options.map((option) => {
+                  const isSelected = selectedValuesSet.has(option.value);
 
                   return (
-                    <Badge
-                      key={value}
-                      variant="secondary"
-                      className="gap-1 px-1.5 py-px"
+                    <CommandItem
+                      key={option.value}
+                      value={option.label}
+                      onSelect={() => onValueChange(option.value)}
+                      data-checked={isSelected}
                     >
-                      {label}
-                      <button
-                        type="button"
-                        onClick={(event) => removeValue(value, event)}
-                        onPointerDown={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                        }}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </Badge>
+                      <span>{option.label}</span>
+                    </CommandItem>
                   );
                 })}
-                <CommandInput
-                  ref={inputRef}
-                  value={searchValue}
-                  onValueChange={setSearchValue}
-                  onKeyDown={onInputKeyDown}
-                  placeholder="Search..."
-                  className="h-auto flex-1 p-0"
-                />
-              </div>
-              <CommandList className="max-h-full">
-                <CommandEmpty>No options found.</CommandEmpty>
-                <CommandGroup className="max-h-[300px] scroll-py-1 overflow-y-auto overflow-x-hidden">
-                  {options.map((option) => {
-                    const isSelected = selectedValuesSet.has(option.value);
-
-                    return (
-                      <CommandItem
-                        key={option.value}
-                        value={option.label}
-                        onSelect={() => onValueChange(option.value)}
-                      >
-                        <div
-                          className={cn(
-                            "flex size-4 items-center justify-center rounded-sm border border-primary",
-                            isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : "opacity-50 [&_svg]:invisible",
-                          )}
-                        >
-                          <Check className="size-3" />
-                        </div>
-                        <span>{option.label}</span>
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-                {selectedValues.length > 0 && (
-                  <>
-                    <CommandSeparator />
-                    <CommandGroup>
-                      <CommandItem
-                        onSelect={clearAll}
-                        className="justify-center text-muted-foreground"
-                      >
-                        Clear all
-                      </CommandItem>
-                    </CommandGroup>
-                  </>
-                )}
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
+              </CommandGroup>
+              {selectedValues.length > 0 && (
+                <>
+                  <CommandSeparator />
+                  <CommandGroup className="p-1.5">
+                    <CommandItem
+                      onSelect={clearAll}
+                      className="justify-center text-muted-foreground"
+                    >
+                      Clear all
+                    </CommandItem>
+                  </CommandGroup>
+                </>
+              )}
+            </CommandList>
+          </Command>
+        </CellEditorPopover>
       ) : null}
-      {!isEditing && displayLabels.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1 overflow-hidden">
+      {displayLabels.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-1 overflow-hidden">
           {visibleLabels.map((label, index) => (
-            <span key={selectedValues[index]} className="truncate">
-              {label}
-              {index < visibleLabels.length - 1 && ","}
-            </span>
+            <Badge
+              key={selectedValues[index]}
+              variant="secondary"
+              className={cn(
+                CELL_BADGE_CLASS_NAME,
+                "max-w-full",
+                hiddenBadgeCount > 0 &&
+                  index === visibleLabels.length - 1 &&
+                  "max-w-[calc(100%-2.75rem)]",
+              )}
+            >
+              <span dir="auto" className="truncate">
+                {label}
+              </span>
+            </Badge>
           ))}
-          {hiddenBadgeCount > 0 && (
-            <span className="text-muted-foreground">
-              +{hiddenBadgeCount}
-            </span>
-          )}
+          {hiddenBadgeCount > 0 && <OverflowBadge count={hiddenBadgeCount} />}
         </div>
       ) : null}
-    </DataGridCellWrapper>
+    </DataGridCell>
   );
 }
 
-export function DateCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const initialValue = cell.getValue() as string;
-  const [value, setValue] = React.useState(initialValue ?? "");
+export function DateCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, isEditing, readOnly } = props;
+  const cellValue = useCellValue(cell);
+  const value = getDateCellValue(cellValue);
+  const cellFormat = useCellFormat(cell.table);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const calendarRef = React.useRef<HTMLDivElement>(null);
+  const isInvalidDate = value !== "" && !parseLocalDate(value);
 
-  const prevInitialValueRef = React.useRef(initialValue);
-  if (initialValue !== prevInitialValueRef.current) {
-    prevInitialValueRef.current = initialValue;
-    setValue(initialValue ?? "");
-  }
-
-  // Parse date as local time to avoid timezone shifts
   const selectedDate = value ? (parseLocalDate(value) ?? undefined) : undefined;
 
   const onDateSelect = React.useCallback(
     (date: Date | undefined) => {
       if (!date || readOnly) return;
 
-      // Format using local date components to avoid timezone issues
-      const formattedDate = formatDateToString(date);
-      setValue(formattedDate);
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: formattedDate });
-      tableMeta?.onCellEditingStop?.();
+      cell.setValue(formatDateToString(date));
+      cell.table.stopEditing();
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [cell, readOnly],
   );
 
-  const onOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (open && !readOnly) {
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else {
-        tableMeta?.onCellEditingStop?.();
-      }
-    },
-    [tableMeta, rowIndex, columnId, readOnly],
-  );
-
-  const onWrapperKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing && event.key === "Escape") {
-        event.preventDefault();
-        setValue(initialValue);
-        tableMeta?.onCellEditingStop?.();
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
-      }
-    },
-    [isEditing, isFocused, initialValue, tableMeta],
-  );
+  const onOpenFocus = React.useCallback(() => {
+    calendarRef.current
+      ?.querySelector<HTMLElement>(CALENDAR_INITIAL_FOCUS)
+      ?.focus({ preventScroll: true });
+  }, []);
 
   return (
-    <DataGridCellWrapper<TData>
+    <DataGridCell<TData>
+      {...props}
       ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-      onKeyDown={onWrapperKeyDown}
+      onMouseDown={isEditing ? onEditingCellMouseDown : undefined}
     >
-      <Popover open={isEditing} onOpenChange={onOpenChange}>
-        <PopoverAnchor asChild>
-          <span data-slot="grid-cell-content">
-            {formatDateForDisplay(value)}
-          </span>
-        </PopoverAnchor>
-        {isEditing && (
-          <PopoverContent
-            data-grid-cell-editor=""
-            align="start"
-            alignOffset={-8}
-            className="w-auto p-0"
-          >
-            <Calendar
-              autoFocus
-              captionLayout="dropdown"
-              mode="single"
-              defaultMonth={selectedDate ?? new Date()}
-              selected={selectedDate}
-              onSelect={onDateSelect}
-            />
-          </PopoverContent>
-        )}
-      </Popover>
-    </DataGridCellWrapper>
+      <CellEditorPopover
+        cell={cell}
+        open={isEditing}
+        readOnly={readOnly}
+        containerRef={containerRef}
+        onOpenFocus={onOpenFocus}
+        className="w-auto"
+      >
+        <div ref={calendarRef} className="contents">
+          <Calendar
+            captionLayout="dropdown"
+            mode="single"
+            defaultMonth={selectedDate}
+            selected={selectedDate}
+            onSelect={onDateSelect}
+          />
+        </div>
+      </CellEditorPopover>
+      <span
+        data-slot="data-grid-cell-content"
+        dir="auto"
+        data-invalid={isInvalidDate ? "" : undefined}
+        className="data-invalid:text-destructive"
+      >
+        {formatDateForDisplay(cellValue, cellFormat)}
+      </span>
+    </DataGridCell>
   );
 }
 
-export function FileCell<TData>({
-  cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  rowHeight,
-  isFocused,
-  isEditing,
-  isSelected,
-  isSearchMatch,
-  isActiveSearchMatch,
-  readOnly,
-}: DataGridCellProps<TData>) {
-  const cellValue = React.useMemo(
-    () => (cell.getValue() as FileCellData[]) ?? [],
-    [cell],
-  );
-
-  const cellKey = getCellKey(rowIndex, columnId);
-  const prevCellKeyRef = React.useRef(cellKey);
+export function FileCell<TData extends RowData>(
+  props: DataGridCellProps<TData>,
+) {
+  const { cell, width, rowHeight, isEditing, readOnly } = props;
 
   const labelId = React.useId();
   const descriptionId = React.useId();
 
-  const [files, setFiles] = React.useState<FileCellData[]>(cellValue);
-  const [uploadingFiles, setUploadingFiles] = React.useState<Set<string>>(
-    new Set(),
+  const rowId = cell.row.id;
+  const columnId = cell.column.id;
+  const cellKey = getCellKey(rowId, columnId);
+  const rawValue = useCellValue(cell);
+  const cellValue = React.useMemo(
+    () => getFilesCellValue(rawValue),
+    [rawValue],
   );
-  const [deletingFiles, setDeletingFiles] = React.useState<Set<string>>(
-    new Set(),
+
+  const fileMeta = getColumnVariantOptions(cell.column, "file");
+  const maxFileSize = fileMeta?.maxFileSize ?? 10 * 1024 * 1024;
+  const maxFiles = fileMeta?.maxFiles ?? 10;
+  const accept = fileMeta?.accept;
+  const multiple = fileMeta?.multiple ?? false;
+
+  const {
+    value: uploadingFiles,
+    setDraftValue: setUploadingFiles,
+    clearDraft: clearUploadingFiles,
+  } = useCellDraft<FileCellData[] | null>({ key: cellKey, fallback: null });
+  const [deletingIds, setDeletingIds] = React.useState<Set<string>>(new Set());
+  const {
+    value: error,
+    setDraftValue: setError,
+    clearDraft: clearError,
+  } = useCellDraft<string | null>({ key: cellValue, fallback: null });
+  const errorTimeout = useTimeout();
+
+  const files = React.useMemo(
+    () => (uploadingFiles ? [...cellValue, ...uploadingFiles] : cellValue),
+    [cellValue, uploadingFiles],
   );
-  const [isDraggingOver, setIsDraggingOver] = React.useState(false);
-  const [isDragging, setIsDragging] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const isUploading = uploadingFiles.size > 0;
-  const isDeleting = deletingFiles.size > 0;
-  const isPending = isUploading || isDeleting;
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const dropzoneRef = React.useRef<HTMLDivElement>(null);
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const sideOffset = -(containerRef.current?.clientHeight ?? 0);
-
-  const fileCellOpts = cellOpts?.variant === "file" ? cellOpts : null;
-  const maxFileSize = fileCellOpts?.maxFileSize ?? 10 * 1024 * 1024;
-  const maxFiles = fileCellOpts?.maxFiles ?? 10;
-  const accept = fileCellOpts?.accept;
-  const multiple = fileCellOpts?.multiple ?? false;
+  const uploadingIds = React.useMemo(
+    () => new Set(uploadingFiles?.map((file) => file.id)),
+    [uploadingFiles],
+  );
+  const isPending = uploadingFiles !== null || deletingIds.size > 0;
 
   const acceptedTypes = React.useMemo(
     () => (accept ? accept.split(",").map((t) => t.trim()) : null),
     [accept],
   );
 
-  const prevCellValueRef = React.useRef(cellValue);
-  if (cellValue !== prevCellValueRef.current) {
-    prevCellValueRef.current = cellValue;
-    for (const file of files) {
-      if (file.url) {
-        URL.revokeObjectURL(file.url);
-      }
-    }
-    setFiles(cellValue);
-    setError(null);
-  }
-
-  if (prevCellKeyRef.current !== cellKey) {
-    prevCellKeyRef.current = cellKey;
-    setError(null);
-  }
-
-  const validateFile = React.useCallback(
-    (file: File): string | null => {
-      if (maxFileSize && file.size > maxFileSize) {
-        return `File size exceeds ${formatFileSize(maxFileSize)}`;
-      }
-      if (acceptedTypes) {
-        const fileExtension = `.${file.name.split(".").pop()}`;
-        const isAccepted = acceptedTypes.some((type) => {
-          if (type.endsWith("/*")) {
-            const baseType = type.slice(0, -2);
-            return file.type.startsWith(`${baseType}/`);
-          }
-          if (type.startsWith(".")) {
-            return fileExtension.toLowerCase() === type.toLowerCase();
-          }
-          return file.type === type;
-        });
-        if (!isAccepted) {
-          return "File type not accepted";
-        }
-      }
-      return null;
+  const flashError = React.useCallback(
+    (message: string, toastOptions?: ExternalToast) => {
+      setError(message);
+      toast(message, toastOptions);
+      errorTimeout.start(2000, clearError);
     },
-    [maxFileSize, acceptedTypes],
+    [setError, clearError, errorTimeout],
   );
 
   const addFiles = React.useCallback(
-    async (newFiles: File[], skipUpload = false) => {
-      if (readOnly || isPending) return;
-      setError(null);
+    async (newFiles: File[]) => {
+      if (readOnly || isPending || newFiles.length === 0) return;
+      clearError();
 
-      if (maxFiles && files.length + newFiles.length > maxFiles) {
-        const errorMessage = `Maximum ${maxFiles} files allowed`;
-        setError(errorMessage);
-        toast(errorMessage);
-        setTimeout(() => {
-          setError(null);
-        }, 2000);
+      if (maxFiles && cellValue.length + newFiles.length > maxFiles) {
+        flashError(`Maximum ${maxFiles} files allowed`);
         return;
       }
 
-      const rejectedFiles: Array<{ name: string; reason: string }> = [];
-      const filesToValidate: File[] = [];
+      const accepted: { file: File; data: FileCellData }[] = [];
+      const rejected: { name: string; reason: string }[] = [];
 
       for (const file of newFiles) {
-        const validationError = validateFile(file);
-        if (validationError) {
-          rejectedFiles.push({ name: file.name, reason: validationError });
+        const reason = validateFile(file, maxFileSize, acceptedTypes);
+        if (reason) {
+          rejected.push({ name: file.name, reason });
           continue;
         }
-        filesToValidate.push(file);
-      }
-
-      if (rejectedFiles.length > 0) {
-        const firstError = rejectedFiles[0];
-        if (firstError) {
-          setError(firstError.reason);
-
-          const truncatedName =
-            firstError.name.length > 20
-              ? `${firstError.name.slice(0, 20)}...`
-              : firstError.name;
-
-          if (rejectedFiles.length === 1) {
-            toast(firstError.reason, {
-              description: `"${truncatedName}" has been rejected`,
-            });
-          } else {
-            toast(firstError.reason, {
-              description: `"${truncatedName}" and ${rejectedFiles.length - 1} more rejected`,
-            });
-          }
-
-          setTimeout(() => {
-            setError(null);
-          }, 2000);
-        }
-      }
-
-      if (filesToValidate.length > 0) {
-        if (!skipUpload) {
-          const tempFiles = filesToValidate.map((f) => ({
+        accepted.push({
+          file,
+          data: {
             id: crypto.randomUUID(),
-            name: f.name,
-            size: f.size,
-            type: f.type,
+            name: file.name,
+            size: file.size,
+            type: file.type,
             url: undefined,
-          }));
-          const filesWithTemp = [...files, ...tempFiles];
-          setFiles(filesWithTemp);
-
-          const uploadingIds = new Set(tempFiles.map((f) => f.id));
-          setUploadingFiles(uploadingIds);
-
-          let uploadedFiles: FileCellData[] = [];
-
-          if (tableMeta?.onFilesUpload) {
-            try {
-              uploadedFiles = await tableMeta.onFilesUpload({
-                files: filesToValidate,
-                rowIndex,
-                columnId,
-              });
-            } catch (error) {
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : `Failed to upload ${filesToValidate.length} file${filesToValidate.length !== 1 ? "s" : ""}`,
-              );
-              setFiles((prev) => prev.filter((f) => !uploadingIds.has(f.id)));
-              setUploadingFiles(new Set());
-              return;
-            }
-          } else {
-            uploadedFiles = filesToValidate.map((f, i) => ({
-              id: tempFiles[i]?.id ?? crypto.randomUUID(),
-              name: f.name,
-              size: f.size,
-              type: f.type,
-              url: URL.createObjectURL(f),
-            }));
-          }
-
-          const finalFiles = filesWithTemp
-            .map((f) => {
-              if (uploadingIds.has(f.id)) {
-                return uploadedFiles.find((uf) => uf.name === f.name) ?? f;
-              }
-              return f;
-            })
-            .filter((f) => f.url !== undefined);
-
-          setFiles(finalFiles);
-          setUploadingFiles(new Set());
-          tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: finalFiles });
-        } else {
-          const newFilesData: FileCellData[] = filesToValidate.map((f) => ({
-            id: crypto.randomUUID(),
-            name: f.name,
-            size: f.size,
-            type: f.type,
-            url: URL.createObjectURL(f),
-          }));
-          const updatedFiles = [...files, ...newFilesData];
-          setFiles(updatedFiles);
-          tableMeta?.onDataUpdate?.({
-            rowIndex,
-            columnId,
-            value: updatedFiles,
-          });
-        }
+          },
+        });
       }
-    },
-    [
-      files,
-      maxFiles,
-      validateFile,
-      tableMeta,
-      rowIndex,
-      columnId,
-      readOnly,
-      isPending,
-    ],
-  );
 
-  const removeFile = React.useCallback(
-    async (fileId: string) => {
-      if (readOnly || isPending) return;
-      setError(null);
+      const firstRejected = rejected[0];
+      if (firstRejected) {
+        const truncatedName =
+          firstRejected.name.length > 20
+            ? `${firstRejected.name.slice(0, 20)}...`
+            : firstRejected.name;
 
-      const fileToRemove = files.find((f) => f.id === fileId);
-      if (!fileToRemove) return;
+        flashError(firstRejected.reason, {
+          description:
+            rejected.length === 1
+              ? `"${truncatedName}" has been rejected`
+              : `"${truncatedName}" and ${rejected.length - 1} more rejected`,
+        });
+      }
 
-      setDeletingFiles((prev) => new Set(prev).add(fileId));
+      if (accepted.length === 0) return;
 
-      if (tableMeta?.onFilesDelete) {
+      setUploadingFiles(accepted.map(({ data }) => data));
+
+      let uploadedFiles: FileCellData[];
+
+      if (cell.table.options.uploadFiles) {
         try {
-          await tableMeta.onFilesDelete({
-            fileIds: [fileId],
-            rowIndex,
+          uploadedFiles = await cell.table.options.uploadFiles({
+            files: accepted.map(({ file }) => file),
+            rowId,
             columnId,
           });
         } catch (error) {
           toast.error(
             error instanceof Error
               ? error.message
-              : `Failed to delete ${fileToRemove.name}`,
+              : `Failed to upload ${accepted.length} file${accepted.length !== 1 ? "s" : ""}`,
           );
-          setDeletingFiles((prev) => {
-            const next = new Set(prev);
-            next.delete(fileId);
-            return next;
+          clearUploadingFiles();
+          return;
+        }
+      } else {
+        uploadedFiles = accepted.map(({ file, data }) => ({
+          ...data,
+          url: createFileObjectUrl(cell.table, file),
+        }));
+      }
+
+      cell.setValue([
+        ...getFilesCellValue(cell.getValue()),
+        ...uploadedFiles.filter((file) => file.url !== undefined),
+      ]);
+      clearUploadingFiles();
+    },
+    [
+      cell,
+      cellValue,
+      maxFiles,
+      maxFileSize,
+      acceptedTypes,
+      flashError,
+      rowId,
+      columnId,
+      readOnly,
+      isPending,
+      clearError,
+      setUploadingFiles,
+      clearUploadingFiles,
+    ],
+  );
+
+  const deleteFiles = React.useCallback(
+    async (fileIds: string[]) => {
+      if (readOnly || isPending) return;
+      clearError();
+
+      const filesToDelete = cellValue.filter((file) =>
+        fileIds.includes(file.id),
+      );
+      if (filesToDelete.length === 0) return;
+
+      const idsToDelete = new Set(filesToDelete.map((file) => file.id));
+      setDeletingIds(idsToDelete);
+
+      if (cell.table.options.deleteFiles) {
+        try {
+          await cell.table.options.deleteFiles({
+            fileIds: [...idsToDelete],
+            rowId,
+            columnId,
           });
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : filesToDelete.length === 1
+                ? `Failed to delete ${filesToDelete[0]?.name}`
+                : "Failed to delete files",
+          );
+          setDeletingIds(new Set());
           return;
         }
       }
 
-      if (fileToRemove.url?.startsWith("blob:")) {
-        URL.revokeObjectURL(fileToRemove.url);
-      }
-
-      const updatedFiles = files.filter((f) => f.id !== fileId);
-      setFiles(updatedFiles);
-      setDeletingFiles((prev) => {
-        const next = new Set(prev);
-        next.delete(fileId);
-        return next;
-      });
-      tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: updatedFiles });
+      cell.setValue(
+        getFilesCellValue(cell.getValue()).filter(
+          (file) => !idsToDelete.has(file.id),
+        ),
+      );
+      setDeletingIds(new Set());
     },
-    [files, tableMeta, rowIndex, columnId, readOnly, isPending],
+    [cell, cellValue, rowId, columnId, readOnly, isPending, clearError],
   );
 
-  const clearAll = React.useCallback(async () => {
-    if (readOnly || isPending) return;
-    setError(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const dropzoneRef = React.useRef<HTMLDivElement>(null);
 
-    const fileIds = files.map((f) => f.id);
-    setDeletingFiles(new Set(fileIds));
-
-    if (tableMeta?.onFilesDelete && files.length > 0) {
-      try {
-        await tableMeta.onFilesDelete({
-          fileIds,
-          rowIndex,
-          columnId,
-        });
-      } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : "Failed to delete files",
-        );
-        setDeletingFiles(new Set());
-        return;
-      }
-    }
-
-    for (const file of files) {
-      if (file.url?.startsWith("blob:")) {
-        URL.revokeObjectURL(file.url);
-      }
-    }
-    setFiles([]);
-    setDeletingFiles(new Set());
-    tableMeta?.onDataUpdate?.({ rowIndex, columnId, value: [] });
-  }, [files, tableMeta, rowIndex, columnId, readOnly, isPending]);
-
-  const onCellDragEnter = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.dataTransfer.types.includes("Files")) {
-      setIsDraggingOver(true);
-    }
-  }, []);
-
-  const onCellDragLeave = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX;
-    const y = event.clientY;
-
-    if (
-      x <= rect.left ||
-      x >= rect.right ||
-      y <= rect.top ||
-      y >= rect.bottom
-    ) {
-      setIsDraggingOver(false);
-    }
-  }, []);
-
-  const onCellDragOver = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  const onCellDrop = React.useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      setIsDraggingOver(false);
-
-      const droppedFiles = Array.from(event.dataTransfer.files);
-      if (droppedFiles.length > 0) {
-        addFiles(droppedFiles, false);
-      }
-    },
+  const onDropFiles = React.useCallback(
+    (droppedFiles: File[]) => void addFiles(droppedFiles),
     [addFiles],
   );
 
-  const onDropzoneDragEnter = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(true);
-  }, []);
-
-  const onDropzoneDragLeave = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX;
-    const y = event.clientY;
-
-    if (
-      x <= rect.left ||
-      x >= rect.right ||
-      y <= rect.top ||
-      y >= rect.bottom
-    ) {
-      setIsDragging(false);
-    }
-  }, []);
-
-  const onDropzoneDragOver = React.useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
-
-  const onDropzoneDrop = React.useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      setIsDragging(false);
-
-      const droppedFiles = Array.from(event.dataTransfer.files);
-      addFiles(droppedFiles, false);
-    },
-    [addFiles],
-  );
+  const { isDragActive: isDraggingOver, dropTargetProps: cellDropProps } =
+    useFileDropTarget(onDropFiles);
+  const { isDragActive: isDragging, dropTargetProps: dropzoneDropProps } =
+    useFileDropTarget(onDropFiles);
 
   const onDropzoneClick = React.useCallback(() => {
     fileInputRef.current?.click();
@@ -2243,7 +1409,7 @@ export function FileCell<TData>({
   const onFileInputChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const selectedFiles = Array.from(event.target.files ?? []);
-      addFiles(selectedFiles, false);
+      void addFiles(selectedFiles);
       event.target.value = "";
     },
     [addFiles],
@@ -2251,81 +1417,39 @@ export function FileCell<TData>({
 
   const onOpenChange = React.useCallback(
     (open: boolean) => {
-      if (open && !readOnly) {
-        setError(null);
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else {
-        setError(null);
-        tableMeta?.onCellEditingStop?.();
-      }
+      clearError();
+      setCellEditing(cell, open, readOnly);
     },
-    [tableMeta, rowIndex, columnId, readOnly],
+    [cell, readOnly, clearError],
   );
 
-  const onEscapeKeyDown: NonNullable<
-    React.ComponentProps<typeof PopoverContent>["onEscapeKeyDown"]
-  > = React.useCallback((event) => {
-    // Prevent the escape key from propagating to the data grid's keyboard handler
-    // which would call blurCell() and remove focus from the cell
-    event.stopPropagation();
-  }, []);
+  const onEditorKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "Escape") event.stopPropagation();
+    },
+    [],
+  );
 
-  const onOpenAutoFocus: NonNullable<
-    React.ComponentProps<typeof PopoverContent>["onOpenAutoFocus"]
-  > = React.useCallback((event) => {
-    event.preventDefault();
+  const onOpenFocus = React.useCallback(() => {
     queueMicrotask(() => {
-      dropzoneRef.current?.focus();
+      dropzoneRef.current?.focus({ preventScroll: true });
     });
   }, []);
 
+  const onCancel = React.useCallback(() => {
+    clearError();
+    cell.table.stopEditing();
+  }, [cell, clearError]);
+
   const onWrapperKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (isEditing) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setFiles(cellValue);
-          setError(null);
-          tableMeta?.onCellEditingStop?.();
-        } else if (event.key === " ") {
-          event.preventDefault();
-          onDropzoneClick();
-        } else if (event.key === "Tab") {
-          event.preventDefault();
-          tableMeta?.onCellEditingStop?.({
-            direction: event.shiftKey ? "left" : "right",
-          });
-        }
-      } else if (isFocused && event.key === "Enter") {
+      if (isEditing && event.key === " ") {
         event.preventDefault();
-        tableMeta?.onCellEditingStart?.(rowIndex, columnId);
-      } else if (isFocused && event.key === "Tab") {
-        event.preventDefault();
-        tableMeta?.onCellEditingStop?.({
-          direction: event.shiftKey ? "left" : "right",
-        });
+        onDropzoneClick();
       }
     },
-    [
-      isEditing,
-      isFocused,
-      cellValue,
-      tableMeta,
-      onDropzoneClick,
-      rowIndex,
-      columnId,
-    ],
+    [isEditing, onDropzoneClick],
   );
-
-  React.useEffect(() => {
-    return () => {
-      for (const file of files) {
-        if (file.url) {
-          URL.revokeObjectURL(file.url);
-        }
-      }
-    };
-  }, [files]);
 
   const lineCount = getLineCount(rowHeight);
 
@@ -2333,7 +1457,7 @@ export function FileCell<TData>({
     useBadgeOverflow({
       items: files,
       getLabel: (file) => file.name,
-      containerRef,
+      containerWidth: width,
       lineCount,
       cacheKeyPrefix: "file",
       iconSize: 12,
@@ -2341,169 +1465,160 @@ export function FileCell<TData>({
     });
 
   return (
-    <DataGridCellWrapper<TData>
+    <DataGridCell<TData>
+      {...props}
       ref={containerRef}
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
+      {...cellDropProps}
+      onCancel={onCancel}
+      onKeyDown={onWrapperKeyDown}
       className={cn({
         "ring-1 ring-primary/80 ring-inset": isDraggingOver,
       })}
-      onDragEnter={onCellDragEnter}
-      onDragLeave={onCellDragLeave}
-      onDragOver={onCellDragOver}
-      onDrop={onCellDrop}
-      onKeyDown={onWrapperKeyDown}
     >
       {isEditing ? (
-        <Popover open={isEditing} onOpenChange={onOpenChange}>
-          <PopoverAnchor asChild>
-            <div className="absolute inset-0" />
-          </PopoverAnchor>
-          <PopoverContent
-            data-grid-cell-editor=""
-            align="start"
-            sideOffset={sideOffset}
-            className="w-[400px] rounded-none p-0"
-            onEscapeKeyDown={onEscapeKeyDown}
-            onOpenAutoFocus={onOpenAutoFocus}
-          >
-            <div className="flex flex-col gap-2 p-3">
-              <span id={labelId} className="sr-only">
-                File upload
-              </span>
-              <div
-                role="region"
-                aria-labelledby={labelId}
-                aria-describedby={descriptionId}
-                aria-invalid={!!error}
-                aria-disabled={isPending}
-                data-dragging={isDragging ? "" : undefined}
-                data-invalid={error ? "" : undefined}
-                data-disabled={isPending ? "" : undefined}
-                tabIndex={isDragging || isPending ? -1 : 0}
-                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed p-6 outline-none transition-colors hover:bg-accent/30 focus-visible:border-ring/50 data-disabled:pointer-events-none data-dragging:border-primary/30 data-invalid:border-destructive data-dragging:bg-accent/30 data-disabled:opacity-50 data-invalid:ring-destructive/20"
-                ref={dropzoneRef}
-                onClick={onDropzoneClick}
-                onDragEnter={onDropzoneDragEnter}
-                onDragLeave={onDropzoneDragLeave}
-                onDragOver={onDropzoneDragOver}
-                onDrop={onDropzoneDrop}
-                onKeyDown={onDropzoneKeyDown}
-              >
-                <Upload className="size-8 text-muted-foreground" />
-                <div className="text-center text-sm">
-                  <p className="font-medium">
-                    {isDragging ? "Drop files here" : "Drag files here"}
-                  </p>
-                  <p className="text-muted-foreground text-xs">
-                    or click to browse
-                  </p>
-                </div>
-                <p id={descriptionId} className="text-muted-foreground text-xs">
-                  {maxFileSize
-                    ? `Max size: ${formatFileSize(maxFileSize)}${maxFiles ? ` • Max ${maxFiles} files` : ""}`
-                    : maxFiles
-                      ? `Max ${maxFiles} files`
-                      : "Select files to upload"}
+        <CellEditorPopover
+          cell={cell}
+          open={isEditing}
+          readOnly={readOnly}
+          containerRef={containerRef}
+          className="w-100"
+          onOpenChange={onOpenChange}
+          onOpenFocus={onOpenFocus}
+          onKeyDown={onEditorKeyDown}
+          overlap
+        >
+          <div className="flex flex-col gap-2 p-3">
+            <span id={labelId} className="sr-only">
+              File upload
+            </span>
+            <div
+              role="region"
+              aria-labelledby={labelId}
+              aria-describedby={descriptionId}
+              aria-invalid={!!error}
+              aria-disabled={isPending}
+              data-dragging={isDragging ? "" : undefined}
+              data-invalid={error ? "" : undefined}
+              data-disabled={isPending ? "" : undefined}
+              tabIndex={isDragging || isPending ? -1 : 0}
+              className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed p-6 transition-colors outline-none hover:bg-accent/30 focus-visible:border-ring/50 data-dragging:border-primary/30 data-dragging:bg-accent/30 data-invalid:border-destructive data-invalid:ring-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50"
+              ref={dropzoneRef}
+              onClick={onDropzoneClick}
+              {...dropzoneDropProps}
+              onKeyDown={onDropzoneKeyDown}
+            >
+              <Upload
+                className="size-8 text-muted-foreground"
+              />
+              <div className="text-center text-sm">
+                <p className="font-medium">
+                  {isDragging ? "Drop files here" : "Drag files here"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  or click to browse
                 </p>
               </div>
-              <input
-                type="file"
-                aria-labelledby={labelId}
-                aria-describedby={descriptionId}
-                multiple={multiple}
-                accept={accept}
-                className="sr-only"
-                ref={fileInputRef}
-                onChange={onFileInputChange}
-              />
-              {files.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium text-muted-foreground text-xs">
-                      {files.length} {files.length === 1 ? "file" : "files"}
-                    </p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 text-muted-foreground text-xs"
-                      onClick={clearAll}
-                      disabled={isPending}
-                    >
-                      Clear all
-                    </Button>
-                  </div>
-                  <div className="max-h-[200px] space-y-1 overflow-y-auto">
-                    {files.map((file) => {
-                      const FileIcon = getFileIcon(file.type);
-                      const isFileUploading = uploadingFiles.has(file.id);
-                      const isFileDeleting = deletingFiles.has(file.id);
-                      const isFilePending = isFileUploading || isFileDeleting;
-
-                      return (
-                        <div
-                          key={file.id}
-                          data-pending={isFilePending ? "" : undefined}
-                          className="flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1.5 data-pending:opacity-60"
-                        >
-                          {FileIcon && (
-                            <FileIcon className="size-4 shrink-0 text-muted-foreground" />
-                          )}
-                          <div className="flex-1 overflow-hidden">
-                            <p className="truncate text-sm">{file.name}</p>
-                            <p className="text-muted-foreground text-xs">
-                              {isFileUploading
-                                ? "Uploading..."
-                                : isFileDeleting
-                                  ? "Deleting..."
-                                  : formatFileSize(file.size)}
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-5 rounded-sm"
-                            onClick={() => removeFile(file.id)}
-                            disabled={isPending}
-                          >
-                            <X className="size-3" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              <p id={descriptionId} className="text-xs text-muted-foreground">
+                {maxFileSize
+                  ? `Max size: ${formatFileSize(maxFileSize)}${maxFiles ? ` • Max ${maxFiles} files` : ""}`
+                  : maxFiles
+                    ? `Max ${maxFiles} files`
+                    : "Select files to upload"}
+              </p>
             </div>
-          </PopoverContent>
-        </Popover>
+            <input
+              type="file"
+              aria-labelledby={labelId}
+              aria-describedby={descriptionId}
+              multiple={multiple}
+              accept={accept}
+              className="sr-only"
+              ref={fileInputRef}
+              onChange={onFileInputChange}
+            />
+            {files.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {files.length} {files.length === 1 ? "file" : "files"}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-6 text-xs text-muted-foreground"
+                    onClick={() =>
+                      void deleteFiles(cellValue.map((file) => file.id))
+                    }
+                    disabled={isPending}
+                  >
+                    Clear all
+                  </Button>
+                </div>
+                <div className="max-h-50 space-y-1 overflow-y-auto">
+                  {files.map((file) => {
+                    const FileIcon = getFileIcon(file.type);
+                    const isFileUploading = uploadingIds.has(file.id);
+                    const isFileDeleting = deletingIds.has(file.id);
+                    const isFilePending = isFileUploading || isFileDeleting;
+
+                    return (
+                      <div
+                        key={file.id}
+                        data-pending={isFilePending ? "" : undefined}
+                        className="flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1.5 data-pending:opacity-60"
+                      >
+                        {FileIcon && (
+                          <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                        )}
+                        <div className="flex-1 overflow-hidden">
+                          <p className="truncate text-sm">{file.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {isFileUploading
+                              ? "Uploading..."
+                              : isFileDeleting
+                                ? "Deleting..."
+                                : formatFileSize(file.size)}
+                          </p>
+                        </div>
+                        <Button
+                          aria-label={`Remove ${file.name}`}
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-5 rounded-sm"
+                          onClick={() => void deleteFiles([file.id])}
+                          disabled={isPending}
+                        >
+                          <X
+                            className="size-3"
+                          />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </CellEditorPopover>
       ) : null}
       {isDraggingOver ? (
-        <div className="flex items-center justify-center gap-2 text-primary text-sm">
-          <Upload className="size-4" />
+        <div className="flex items-center justify-center gap-2 text-sm text-primary">
+          <Upload
+            className="size-4"
+          />
           <span>Drop files here</span>
         </div>
       ) : files.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-1 overflow-hidden">
           {visibleFiles.map((file) => {
-            const isUploading = uploadingFiles.has(file.id);
+            const isUploading = uploadingIds.has(file.id);
 
             if (isUploading) {
               return (
                 <Skeleton
                   key={file.id}
-                  className="h-5 shrink-0 px-1.5"
+                  className="mt-0.5 mb-px h-4.25 shrink-0 px-1.5"
                   style={{
                     width: `${Math.min(file.name.length * 8 + 30, 100)}px`,
                   }}
@@ -2517,23 +1632,653 @@ export function FileCell<TData>({
               <Badge
                 key={file.id}
                 variant="secondary"
-                className="gap-1 px-1.5 py-px"
+                className={cn(CELL_BADGE_CLASS_NAME, "gap-1")}
               >
                 {FileIcon && <FileIcon className="size-3 shrink-0" />}
-                <span className="max-w-[100px] truncate">{file.name}</span>
+                <span dir="auto" className="max-w-25 truncate">
+                  {file.name}
+                </span>
               </Badge>
             );
           })}
-          {hiddenFileCount > 0 && (
-            <Badge
-              variant="outline"
-              className="px-1.5 py-px text-muted-foreground"
-            >
-              +{hiddenFileCount}
-            </Badge>
-          )}
+          {hiddenFileCount > 0 && <OverflowBadge count={hiddenFileCount} />}
         </div>
       ) : null}
-    </DataGridCellWrapper>
+    </DataGridCell>
   );
+}
+
+interface EditorCellProps<
+  TData extends RowData,
+> extends DataGridCellProps<TData> {
+  children?: React.ReactNode;
+}
+
+export function EditorCell<TData extends RowData>({
+  children,
+  ...props
+}: EditorCellProps<TData>) {
+  const { cell, isEditing, readOnly } = props;
+  const meta = cell.column.columnDef.meta;
+  const Editor = meta?.editor;
+  const value = useCellValue(cell);
+  const pendingDraft = isEditing ? cell.table.getEditingDraft() : null;
+  const {
+    value: draftValue,
+    setDraftValue,
+    clearDraft,
+  } = useCellDraft<unknown>({
+    key: value,
+    fallback: pendingDraft ? pendingDraft.value : value,
+    enabled: isEditing,
+  });
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  const onValueChange = React.useCallback(
+    (newValue: unknown) => {
+      cell.table.setEditingDraft(newValue);
+      setDraftValue(newValue);
+    },
+    [cell, setDraftValue],
+  );
+
+  const onCommit = React.useCallback(() => {
+    cell.table.stopEditing();
+  }, [cell]);
+
+  const onCancel = React.useCallback(() => {
+    cell.table.discardEditingDraft();
+    clearDraft();
+    cell.table.stopEditing();
+  }, [cell, clearDraft]);
+
+  const onOpenChange = React.useCallback(
+    (open: boolean, reason: PopoverPrimitive.Root.ChangeEventReason) => {
+      if (!open && reason === "escape-key") {
+        onCancel();
+      } else {
+        setCellEditing(cell, open, readOnly);
+      }
+    },
+    [cell, readOnly, onCancel],
+  );
+
+  return (
+    <DataGridCell<TData>
+      {...props}
+      ref={containerRef}
+      onCancel={onCancel}
+      onMouseDown={isEditing ? onEditingCellMouseDown : undefined}
+    >
+      {Editor ? (
+        <CellEditorPopover
+          cell={cell}
+          open={isEditing}
+          readOnly={readOnly}
+          containerRef={containerRef}
+          className="min-w-(--anchor-width)"
+          onOpenChange={onOpenChange}
+          onKeyDown={onCellEditorKeyDown}
+        >
+          <Editor
+            value={draftValue}
+            pendingChar={isEditing ? getPendingChar(cell) : null}
+            onValueChange={onValueChange}
+            onCommit={onCommit}
+            onCancel={onCancel}
+          />
+        </CellEditorPopover>
+      ) : null}
+      {children ?? (
+        <span data-slot="data-grid-cell-content" dir="auto">
+          {serializeCellValue(value, meta)}
+        </span>
+      )}
+    </DataGridCell>
+  );
+}
+
+const getOverlapOffset: PopoverPrimitive.Positioner.Props["sideOffset"] = ({
+  anchor,
+}) => -anchor.height;
+
+interface CellEditorPopoverProps<TData extends RowData> extends Omit<
+  PopoverPrimitive.Popup.Props,
+  "initialFocus" | "finalFocus"
+> {
+  cell: DataGridCellProps<TData>["cell"];
+  open: boolean;
+  readOnly: boolean;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  onOpenChange?: (
+    open: boolean,
+    reason: PopoverPrimitive.Root.ChangeEventReason,
+  ) => void;
+  onOpenFocus?: () => void;
+  overlap?: boolean;
+}
+
+function CellEditorPopover<TData extends RowData>({
+  cell,
+  open,
+  readOnly,
+  containerRef,
+  onOpenChange,
+  onOpenFocus,
+  overlap,
+  className,
+  ...props
+}: CellEditorPopoverProps<TData>) {
+  const onEditorOpenChange = useStableCallback(
+    (nextOpen: boolean, reason: PopoverPrimitive.Root.ChangeEventReason) => {
+      if (onOpenChange) {
+        onOpenChange(nextOpen, reason);
+      } else {
+        setCellEditing(cell, nextOpen, readOnly);
+      }
+    },
+  );
+
+  const portalContainer = useDialogContentContainer();
+  const [placement, setEditor] = useCellEditorPlacement(containerRef, overlap);
+  useHoldScroll(containerRef, open);
+  const { onPopoverOpenChange, onFinalFocus } = useCellEditorDismiss({
+    containerRef,
+    onOpenChange: onEditorOpenChange,
+  });
+
+  const onInitialFocus = React.useCallback(() => {
+    onOpenFocus?.();
+    return false;
+  }, [onOpenFocus]);
+
+  return (
+    <Popover open={open} onOpenChange={onPopoverOpenChange}>
+      <PopoverTrigger
+        nativeButton={false}
+        render={({ ref }) => (
+          <div ref={ref} className="pointer-events-none absolute inset-0" />
+        )}
+      />
+      <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
+        <PopoverPrimitive.Positioner
+          side={placement.side}
+          align="start"
+          sideOffset={overlap ? getOverlapOffset : 0}
+          alignOffset={placement.alignOffset}
+          collisionAvoidance={CELL_EDITOR_COLLISION_AVOIDANCE}
+          className="isolate z-50"
+        >
+          <PopoverPrimitive.Popup
+            ref={setEditor}
+            aria-label={getColumnLabel(cell.column)}
+            data-slot="popover-content"
+            data-grid-cell-editor=""
+            style={{ maxWidth: placement.maxWidth }}
+            className={cn(
+              CELL_EDITOR_CLASS_NAME,
+              overlap && "shadow-none ring-ring",
+              className,
+            )}
+            initialFocus={onOpenFocus ? onInitialFocus : undefined}
+            finalFocus={onFinalFocus}
+            {...props}
+          />
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </Popover>
+  );
+}
+
+interface OverflowBadgeProps {
+  count: number;
+}
+
+function OverflowBadge({ count }: OverflowBadgeProps) {
+  return (
+    <Badge
+      variant="outline"
+      dir="ltr"
+      className={cn(CELL_BADGE_CLASS_NAME, "text-muted-foreground")}
+    >
+      +{count}
+    </Badge>
+  );
+}
+
+interface UseEditableTextOptions<
+  TData extends RowData,
+> extends DataGridCellProps<TData> {
+  parse?: (text: string) => string | null;
+}
+
+function useEditableText<TData extends RowData>({
+  cell,
+  isEditing,
+  readOnly,
+  parse = parsePlainText,
+}: UseEditableTextOptions<TData>) {
+  const initialValue = getTextCellValue(useCellValue(cell));
+  const { value, setDraftValue, clearDraft } = useCellDraft({
+    key: initialValue,
+    fallback: initialValue,
+    enabled: isEditing,
+  });
+  const textRef = React.useRef<HTMLDivElement>(null);
+  const prevIsEditingRef = React.useRef(false);
+
+  useIsoLayoutEffect(() => {
+    const element = textRef.current;
+    if (!isEditing && element && element.textContent !== initialValue) {
+      element.textContent = initialValue;
+    }
+  }, [initialValue, isEditing]);
+
+  React.useEffect(() => {
+    const wasEditing = prevIsEditingRef.current;
+    prevIsEditingRef.current = isEditing;
+    const element = textRef.current;
+    if (!element) return;
+
+    if (isEditing && !wasEditing) {
+      element.focus();
+
+      if (!element.textContent && value) {
+        element.textContent = value;
+      }
+
+      const pendingChar = getPendingChar(cell);
+      if (pendingChar) {
+        replaceEditableText(element, pendingChar);
+      } else if (element.textContent) {
+        moveCaretToEnd(element);
+      }
+    } else if (!isEditing && wasEditing) {
+      element.scrollLeft = 0;
+    }
+  }, [cell, isEditing, value]);
+
+  const onSave = React.useCallback(
+    (options?: StopEditingOptions) => {
+      const value = parse(textRef.current?.textContent ?? "");
+      if (!readOnly && value !== parse(initialValue)) {
+        cell.setValue(value);
+      }
+      clearDraft();
+      cell.table.stopEditing(options);
+    },
+    [cell, parse, initialValue, readOnly, clearDraft],
+  );
+
+  const onBlur = React.useCallback(() => onSave(), [onSave]);
+
+  const onInput = React.useCallback(
+    (event: React.InputEvent<HTMLDivElement>) => {
+      setDraftValue(event.currentTarget.textContent ?? "");
+    },
+    [setDraftValue],
+  );
+
+  const onCancel = React.useCallback(() => {
+    clearDraft();
+    const element = textRef.current;
+    if (!element) return;
+    // Blurring saves the DOM text, so the typed text is undone first.
+    element.textContent = initialValue;
+    element.blur();
+  }, [initialValue, clearDraft]);
+
+  const onKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!isEditing) return;
+      const edge = getInlineNavigationEdge(event);
+      if (!edge) return;
+      event.preventDefault();
+      event.stopPropagation();
+      moveCaretToEdge(event.currentTarget, edge, event.shiftKey);
+    },
+    [isEditing],
+  );
+
+  return {
+    value,
+    onCommit: onSave,
+    onCancel,
+    textProps: {
+      ref: textRef,
+      isEditing,
+      label: getColumnLabel(cell.column),
+      value,
+      onBlur,
+      onInput,
+      onKeyDown,
+    },
+  };
+}
+
+function parsePlainText(text: string) {
+  return text;
+}
+
+function parseUrlText(text: string) {
+  return text.trim() || null;
+}
+
+interface EditableTextProps extends React.ComponentProps<"div"> {
+  isEditing: boolean;
+  label: string;
+  value: string;
+}
+
+function EditableText({
+  isEditing,
+  label,
+  value,
+  className,
+  ...props
+}: EditableTextProps) {
+  return (
+    <div
+      role={isEditing ? "textbox" : undefined}
+      aria-label={isEditing ? label : undefined}
+      data-slot="data-grid-cell-content"
+      dir="auto"
+      contentEditable={isEditing}
+      tabIndex={-1}
+      suppressContentEditableWarning
+      {...props}
+      className={cn(
+        "size-full overflow-hidden outline-none",
+        {
+          "whitespace-nowrap **:inline **:whitespace-nowrap [&_br]:hidden":
+            isEditing,
+        },
+        className,
+      )}
+    >
+      {isEditing ? "" : value}
+    </div>
+  );
+}
+
+interface UseCellDraftOptions<TValue> {
+  key: unknown;
+  fallback: TValue;
+  enabled?: boolean;
+}
+
+function useCellDraft<TValue>({
+  key,
+  fallback,
+  enabled = true,
+}: UseCellDraftOptions<TValue>) {
+  const [draft, setDraft] = React.useState<{
+    key: unknown;
+    value: TValue;
+  } | null>(null);
+  const value =
+    enabled && draft !== null && draft.key === key ? draft.value : fallback;
+
+  const setDraftValue = React.useCallback(
+    (newValue: TValue) => setDraft({ key, value: newValue }),
+    [key],
+  );
+
+  const clearDraft = React.useCallback(() => setDraft(null), []);
+
+  return { value, setDraftValue, clearDraft };
+}
+
+interface UseCellEditorDismissOptions {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  onOpenChange: (
+    open: boolean,
+    reason: PopoverPrimitive.Root.ChangeEventReason,
+  ) => void;
+}
+
+function useCellEditorPlacement(
+  anchorRef: React.RefObject<HTMLElement | null>,
+  overlap = false,
+) {
+  const [editor, setEditor] = React.useState<HTMLElement | null>(null);
+  const [placement, setPlacement] = React.useState(
+    DEFAULT_CELL_EDITOR_PLACEMENT,
+  );
+
+  useIsoLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    if (!editor || !anchor) return;
+    // The editor renders in a layer beside the rows, so the cell claims it.
+    anchor.setAttribute("aria-owns", editor.id);
+
+    const update = () => {
+      const next = getCellEditorPlacement({ anchor, editor, overlap });
+      setPlacement((prev) =>
+        isSameCellEditorPlacement(prev, next) ? prev : next,
+      );
+    };
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(editor);
+    observer.observe(anchor);
+    const grid = anchor.closest<HTMLElement>('[role="grid"]');
+    if (grid) observer.observe(grid);
+    return () => {
+      observer.disconnect();
+      anchor.removeAttribute("aria-owns");
+    };
+  }, [anchorRef, editor, overlap]);
+
+  return [placement, setEditor] as const;
+}
+
+function useHoldScroll(
+  anchorRef: React.RefObject<HTMLElement | null>,
+  open: boolean,
+) {
+  useIsoLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    if (!open || !anchor) return;
+    // Until the editor is positioned it sits above the grid, and cmdk scrolling
+    // its selected item into view would scroll the grid and the page there.
+    const doc = anchor.ownerDocument;
+    const view = doc.defaultView;
+    if (!view) return;
+    const restores = new Map<EventTarget, () => void>();
+    for (let node = anchor.parentElement; node; node = node.parentElement) {
+      const element = node;
+      const { scrollLeft: left, scrollTop: top } = element;
+      restores.set(element, () =>
+        element.scrollTo({ left, top, behavior: "instant" }),
+      );
+    }
+    const onScroll = (event: Event) => {
+      const target = event.target === doc ? doc.scrollingElement : event.target;
+      if (target) restores.get(target)?.();
+    };
+    view.addEventListener("scroll", onScroll, { capture: true });
+    let frame = view.requestAnimationFrame(() => {
+      frame = view.requestAnimationFrame(() =>
+        view.removeEventListener("scroll", onScroll, { capture: true }),
+      );
+    });
+    return () => {
+      view.cancelAnimationFrame(frame);
+      view.removeEventListener("scroll", onScroll, { capture: true });
+    };
+  }, [anchorRef, open]);
+}
+
+function useCellEditorDismiss({
+  containerRef,
+  onOpenChange,
+}: UseCellEditorDismissOptions) {
+  const onPopoverOpenChange = React.useCallback(
+    (open: boolean, eventDetails: PopoverPrimitive.Root.ChangeEventDetails) => {
+      const target = getTarget(eventDetails.event);
+      if (
+        eventDetails.reason === "outside-press" &&
+        target instanceof Element &&
+        (contains(containerRef.current, target) ||
+          target.closest("[data-slot='combobox-content']"))
+      ) {
+        eventDetails.cancel();
+        return;
+      }
+      onOpenChange(open, eventDetails.reason);
+    },
+    [containerRef, onOpenChange],
+  );
+
+  const onFinalFocus = React.useCallback(() => {
+    const container = containerRef.current;
+    if (
+      contains(
+        container?.closest('[role="grid"]'),
+        activeElement(ownerDocument(container)),
+      )
+    ) {
+      return false;
+    }
+    return container;
+  }, [containerRef]);
+
+  return { onPopoverOpenChange, onFinalFocus };
+}
+
+function setCellEditing<TData extends RowData>(
+  cell: DataGridCellProps<TData>["cell"],
+  open: boolean,
+  readOnly: boolean,
+) {
+  if (open && !readOnly) {
+    cell.startEditing();
+  } else {
+    cell.table.stopEditing();
+  }
+}
+
+function getPendingChar<TData extends RowData>(
+  cell: DataGridCellProps<TData>["cell"],
+) {
+  return cell.table.getEditingCell()?.pendingChar ?? null;
+}
+
+function onEditingCellMouseDown(event: React.MouseEvent) {
+  if (
+    event.target instanceof Element &&
+    contains(event.currentTarget, event.target)
+  ) {
+    event.preventDefault();
+  }
+}
+
+function onCellEditorKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.key === "Tab" || event.key === "Enter") event.stopPropagation();
+}
+
+function getInlineNavigationEdge(
+  event: React.KeyboardEvent,
+): "start" | "end" | null {
+  if (event.nativeEvent.isComposing || event.altKey) return null;
+  if (event.key === "Home") return "start";
+  if (event.key === "End") return "end";
+  if (event.ctrlKey || event.metaKey) return null;
+  if (event.key === "PageUp") return "start";
+  if (event.key === "PageDown") return "end";
+  return null;
+}
+
+function getOptionLabel(options: ColumnSelectOption[], value: string) {
+  return options.find((option) => option.value === value)?.label ?? value;
+}
+
+function validateFile(
+  file: File,
+  maxFileSize: number,
+  acceptedTypes: string[] | null,
+): string | null {
+  if (maxFileSize && file.size > maxFileSize) {
+    return `File size exceeds ${formatFileSize(maxFileSize)}`;
+  }
+  if (acceptedTypes) {
+    const fileExtension = `.${file.name.split(".").pop()}`;
+    const isAccepted = acceptedTypes.some((type) => {
+      if (type.endsWith("/*")) {
+        const baseType = type.slice(0, -2);
+        return file.type.startsWith(`${baseType}/`);
+      }
+      if (type.startsWith(".")) {
+        return fileExtension.toLowerCase() === type.toLowerCase();
+      }
+      return file.type === type;
+    });
+    if (!isAccepted) {
+      return "File type not accepted";
+    }
+  }
+  return null;
+}
+
+function useFileDropTarget(onDropFiles: (files: File[]) => void) {
+  const [isDragActive, setIsDragActive] = React.useState(false);
+
+  const onDragEnter = React.useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer.types.includes("Files")) {
+      setIsDragActive(true);
+    }
+  }, []);
+
+  const onDragLeave = React.useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (getIsDragLeaving(event)) setIsDragActive(false);
+  }, []);
+
+  const onDrop = React.useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsDragActive(false);
+
+      const droppedFiles = Array.from(event.dataTransfer.files);
+      if (droppedFiles.length > 0) {
+        onDropFiles(droppedFiles);
+      }
+    },
+    [onDropFiles],
+  );
+
+  return {
+    isDragActive,
+    dropTargetProps: {
+      onDragEnter,
+      onDragLeave,
+      onDragOver: onFileDragOver,
+      onDrop,
+    },
+  };
+}
+
+function getIsDragLeaving(event: React.DragEvent) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = event.clientX;
+  const y = event.clientY;
+  return x <= rect.left || x >= rect.right || y <= rect.top || y >= rect.bottom;
+}
+
+function onFileDragOver(event: React.DragEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function toastDangerousUrl() {
+  toast.error("Invalid URL", {
+    description:
+      "URL contains a dangerous protocol (javascript:, data:, vbscript:, or file:)",
+  });
 }
