@@ -1,82 +1,77 @@
 "use client";
 
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import type { ReactTable, RowData } from "@tanstack/react-table";
+
 import * as React from "react";
-import { Button } from "../base/button";
-import { Input } from "../base/input";
-import { useAsRef } from "../../hooks/use-as-ref";
-import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
-import type { SearchState } from "../../types/data-grid";
 
-function onTriggerPointerDown(event: React.PointerEvent<HTMLButtonElement>) {
-  const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
-  if (target.hasPointerCapture(event.pointerId)) {
-    target.releasePointerCapture(event.pointerId);
-  }
+import type { DataGridFeatures } from "@/lib/data-grid-features";
 
-  // Prevent the trigger from stealing focus away from the input
-  if (
-    event.button === 0 &&
-    event.ctrlKey === false &&
-    event.pointerType === "mouse" &&
-    !(event.target instanceof HTMLInputElement)
-  ) {
-    event.preventDefault();
-  }
+import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import { Button } from "@/components/data-grid/ui/button";
+import { Input } from "@/components/data-grid/ui/input";
+
+interface DataGridSearchProps<TData extends RowData> {
+  table: ReactTable<DataGridFeatures, TData, unknown>;
 }
 
-interface DataGridSearchProps extends SearchState {}
+export function DataGridSearch<TData extends RowData>({
+  table,
+}: DataGridSearchProps<TData>) {
+  return (
+    <table.Subscribe
+      selector={(state) => ({
+        searchOpen: state.searchOpen,
+        searchQuery: state.searchQuery,
+        matchIndex: state.searchMatchIndex,
+        matchCount: table.getSearchMatches().length,
+      })}
+    >
+      {(searchState) => (
+        <DataGridSearchContent table={table} {...searchState} />
+      )}
+    </table.Subscribe>
+  );
+}
 
-export const DataGridSearch = React.memo(DataGridSearchImpl, (prev, next) => {
-  if (prev.searchOpen !== next.searchOpen) return false;
+interface DataGridSearchContentProps<
+  TData extends RowData,
+> extends DataGridSearchProps<TData> {
+  searchOpen: boolean;
+  searchQuery: string;
+  matchIndex: number;
+  matchCount: number;
+}
 
-  if (!next.searchOpen) return true;
+const DataGridSearchContent = React.memo(
+  DataGridSearchContentImpl,
+  (prev, next) => {
+    if (prev.table !== next.table) return false;
+    if (prev.searchOpen !== next.searchOpen) return false;
 
-  // Exclude searchQuery because the input is uncontrolled, and hasQuery state handles the status text
-  if (prev.matchIndex !== next.matchIndex) return false;
+    if (!next.searchOpen) return true;
 
-  if (prev.searchMatches.length !== next.searchMatches.length) return false;
+    return (
+      prev.matchIndex === next.matchIndex && prev.matchCount === next.matchCount
+    );
+  },
+) as typeof DataGridSearchContentImpl;
 
-  for (let i = 0; i < prev.searchMatches.length; i++) {
-    const prevMatch = prev.searchMatches[i];
-    const nextMatch = next.searchMatches[i];
-
-    if (!prevMatch || !nextMatch) return false;
-
-    if (
-      prevMatch.rowIndex !== nextMatch.rowIndex ||
-      prevMatch.columnId !== nextMatch.columnId
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-});
-
-function DataGridSearchImpl({
-  searchMatches,
-  matchIndex,
+function DataGridSearchContentImpl<TData extends RowData>({
+  table,
   searchOpen,
-  onSearchOpenChange,
   searchQuery,
-  onSearchQueryChange,
-  onSearch,
-  onNavigateToNextMatch,
-  onNavigateToPrevMatch,
-}: DataGridSearchProps) {
-  const propsRef = useAsRef({
-    onSearchOpenChange,
-    onSearchQueryChange,
-    onSearch,
-    onNavigateToNextMatch,
-    onNavigateToPrevMatch,
-  });
-
+  matchIndex,
+  matchCount,
+}: DataGridSearchContentProps<TData>) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const isComposingRef = React.useRef(false);
   const [hasQuery, setHasQuery] = React.useState(searchQuery.length > 0);
+  const [prevSearchOpen, setPrevSearchOpen] = React.useState(searchOpen);
+  if (searchOpen !== prevSearchOpen) {
+    setPrevSearchOpen(searchOpen);
+    if (!searchOpen) setHasQuery(false);
+  }
 
   React.useEffect(() => {
     if (searchOpen) {
@@ -87,7 +82,6 @@ function DataGridSearchImpl({
     }
 
     isComposingRef.current = false;
-    setHasQuery(false);
   }, [searchOpen]);
 
   React.useEffect(() => {
@@ -96,16 +90,17 @@ function DataGridSearchImpl({
     function onEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        propsRef.current.onSearchOpenChange(false);
+        table.closeSearch();
       }
     }
 
     document.addEventListener("keydown", onEscape);
+
     return () => document.removeEventListener("keydown", onEscape);
-  }, [searchOpen, propsRef]);
+  }, [searchOpen, table]);
 
   const debouncedSearch = useDebouncedCallback((query: string) => {
-    propsRef.current.onSearch(query);
+    table.setSearchQuery(query);
   }, 150);
 
   function onCompositionStart() {
@@ -116,7 +111,6 @@ function DataGridSearchImpl({
     isComposingRef.current = false;
     const value = event.currentTarget.value;
     setHasQuery(value.length > 0);
-    propsRef.current.onSearchQueryChange(value);
     debouncedSearch(value);
   }
 
@@ -127,9 +121,9 @@ function DataGridSearchImpl({
       if (event.nativeEvent.isComposing) return;
       event.preventDefault();
       if (event.shiftKey) {
-        propsRef.current.onNavigateToPrevMatch();
+        table.goToPrevSearchMatch();
       } else {
-        propsRef.current.onNavigateToNextMatch();
+        table.goToNextSearchMatch();
       }
     }
   }
@@ -138,20 +132,19 @@ function DataGridSearchImpl({
     if (isComposingRef.current) return;
     const value = event.target.value;
     setHasQuery(value.length > 0);
-    propsRef.current.onSearchQueryChange(value);
     debouncedSearch(value);
   }
 
   function onClose() {
-    propsRef.current.onSearchOpenChange(false);
+    table.closeSearch();
   }
 
   function onPrevMatch() {
-    propsRef.current.onNavigateToPrevMatch();
+    table.goToPrevSearchMatch();
   }
 
   function onNextMatch() {
-    propsRef.current.onNavigateToNextMatch();
+    table.goToNextSearchMatch();
   }
 
   if (!searchOpen) return null;
@@ -159,17 +152,18 @@ function DataGridSearchImpl({
   return (
     <div
       role="search"
-      data-slot="grid-search"
-      className="fade-in-0 slide-in-from-top-2 absolute end-4 top-4 z-50 flex animate-in flex-col gap-2 rounded-lg border bg-background p-2 shadow-lg"
+      data-slot="data-grid-search"
+      className="absolute inset-e-4 top-4 z-50 flex animate-in flex-col gap-2 rounded-lg border bg-background p-2 shadow-lg fade-in-0 slide-in-from-top-2"
     >
       <div className="flex items-center gap-2">
         <Input
+          aria-label="Find in table"
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
           placeholder="Find in table..."
-          className="h-(--control-h) w-64"
+          className="w-64"
           ref={inputRef}
           defaultValue={searchQuery}
           onChange={onChange}
@@ -182,40 +176,44 @@ function DataGridSearchImpl({
             aria-label="Previous match"
             variant="ghost"
             size="icon"
-            className="size-(--control-h-sm)"
+            className="size-7"
             onClick={onPrevMatch}
             onPointerDown={onTriggerPointerDown}
-            disabled={searchMatches.length === 0}
+            disabled={matchCount === 0}
           >
-            <ChevronUp />
+            <ChevronUp
+            />
           </Button>
           <Button
             aria-label="Next match"
             variant="ghost"
             size="icon"
-            className="size-(--control-h-sm)"
+            className="size-7"
             onClick={onNextMatch}
             onPointerDown={onTriggerPointerDown}
-            disabled={searchMatches.length === 0}
+            disabled={matchCount === 0}
           >
-            <ChevronDown />
+            <ChevronDown
+            />
           </Button>
           <Button
             aria-label="Close search"
             variant="ghost"
             size="icon"
-            className="size-(--control-h-sm)"
+            className="size-7"
             onClick={onClose}
           >
-            <X />
+            <X
+            />
           </Button>
         </div>
       </div>
-      <div className="flex items-center gap-1 whitespace-nowrap text-muted-foreground text-xs">
-        {searchMatches.length > 0 ? (
-          <span>
-            {matchIndex + 1} of {searchMatches.length}
-          </span>
+      <div
+        role="status"
+        className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground"
+      >
+        {matchCount > 0 ? (
+          <span>{`${matchIndex + 1} of ${matchCount}`}</span>
         ) : hasQuery ? (
           <span>No results</span>
         ) : (
@@ -224,4 +222,17 @@ function DataGridSearchImpl({
       </div>
     </div>
   );
+}
+
+function onTriggerPointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.hasPointerCapture(event.pointerId)) {
+    target.releasePointerCapture(event.pointerId);
+  }
+
+  // Keeps the trigger from taking focus from the input.
+  if (event.button === 0 && !event.ctrlKey && event.pointerType === "mouse") {
+    event.preventDefault();
+  }
 }

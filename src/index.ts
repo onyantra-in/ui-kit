@@ -38,7 +38,7 @@ export type { SimpleTabsProps, TabItem } from './components/SimpleTabs';
 export { SimpleDropdownMenu } from './components/SimpleDropdownMenu';
 export type { SimpleDropdownMenuProps, MenuGroup, MenuItemDef } from './components/SimpleDropdownMenu';
 
-export { SimpleCombobox, fuzzyComboboxFilter } from './components/SimpleCombobox';
+export { SimpleCombobox, fuzzyComboboxFilter, startsWithComboboxFilter } from './components/SimpleCombobox';
 export type { SimpleComboboxProps, ComboboxOption, ComboboxFilter, ComboboxFilterLabel } from './components/SimpleCombobox';
 
 // ─── Other components ─────────────────────────────────────────────────────────
@@ -61,10 +61,14 @@ export type { UseVoiceInputOptions, UseVoiceInputReturn } from './hooks/useVoice
 
 export { useDataGrid } from './hooks/use-data-grid';
 export { DataGrid } from "./components/data-grid/data-grid";
-export {
-  DataGridPresenceProvider,
-  type DataGridCellPresence,
-} from "./components/data-grid/data-grid-presence";
+export type {
+  CellPosition,
+  CellPresence,
+  ColumnSelectOption,
+  DataChangeDetails,
+  DataGridColumnMeta,
+  FileCellData,
+} from "./lib/data-grid-types";
 export { ComboGrid } from "./components/combo-grid/combo-grid";
 
 // Utilities

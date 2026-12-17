@@ -1,8 +1,17 @@
 "use client";
 
-import type { TableMeta } from "@tanstack/react-table";
+import {
+  type ReactTable,
+  type RowData,
+  Subscribe,
+} from "@tanstack/react-table";
+import { cn } from "@/lib/utils";
 import * as React from "react";
-import { Button } from "../base/button";
+
+import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { PasteDialogState } from "@/lib/data-grid-types";
+
+import { Button } from "@/components/data-grid/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,72 +19,61 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "../base/dialog";
-import { useAsRef } from "../../hooks/use-as-ref";
-import { cn } from "../../lib/utils";
-import type { PasteDialogState } from "../../types/data-grid";
+} from "@/components/data-grid/ui/dialog";
 
-interface DataGridPasteDialogProps<TData> {
-  tableMeta: TableMeta<TData>;
-  pasteDialog: PasteDialogState;
+interface DataGridPasteDialogProps<TData extends RowData> {
+  table: ReactTable<DataGridFeatures, TData, unknown>;
 }
 
-export function DataGridPasteDialog<TData>({
-  tableMeta,
-  pasteDialog,
+export function DataGridPasteDialog<TData extends RowData>({
+  table,
 }: DataGridPasteDialogProps<TData>) {
-  const onPasteDialogOpenChange = tableMeta?.onPasteDialogOpenChange;
-  const onCellsPaste = tableMeta?.onCellsPaste;
-
-  if (!pasteDialog.open) return null;
-
   return (
-    <PasteDialog
-      pasteDialog={pasteDialog}
-      onPasteDialogOpenChange={onPasteDialogOpenChange}
-      onCellsPaste={onCellsPaste}
-    />
+    <Subscribe source={table.atoms.pasteDialog}>
+      {(pasteDialog) =>
+        pasteDialog.open ? (
+          <PasteDialog table={table} pasteDialog={pasteDialog} />
+        ) : null
+      }
+    </Subscribe>
   );
 }
 
-interface PasteDialogProps
-  extends Pick<TableMeta<unknown>, "onPasteDialogOpenChange" | "onCellsPaste">,
-    Required<Pick<TableMeta<unknown>, "pasteDialog">> {}
+interface PasteDialogProps<
+  TData extends RowData,
+> extends DataGridPasteDialogProps<TData> {
+  pasteDialog: PasteDialogState;
+}
 
 const PasteDialog = React.memo(PasteDialogImpl, (prev, next) => {
+  if (prev.table !== next.table) return false;
   if (prev.pasteDialog.open !== next.pasteDialog.open) return false;
   if (!next.pasteDialog.open) return true;
-  if (prev.pasteDialog.rowsNeeded !== next.pasteDialog.rowsNeeded) return false;
+  return prev.pasteDialog.rowsNeeded === next.pasteDialog.rowsNeeded;
+}) as typeof PasteDialogImpl;
 
-  return true;
-});
-
-function PasteDialogImpl({
+function PasteDialogImpl<TData extends RowData>({
+  table,
   pasteDialog,
-  onPasteDialogOpenChange,
-  onCellsPaste,
-}: PasteDialogProps) {
-  const propsRef = useAsRef({
-    onPasteDialogOpenChange,
-    onCellsPaste,
-  });
-
+}: PasteDialogProps<TData>) {
   const expandRadioRef = React.useRef<HTMLInputElement | null>(null);
 
   const onOpenChange = React.useCallback(
     (open: boolean) => {
-      propsRef.current.onPasteDialogOpenChange?.(open);
+      if (!open) table.resetPasteDialog(true);
     },
-    [propsRef],
+    [table],
   );
 
   const onCancel = React.useCallback(() => {
-    propsRef.current.onPasteDialogOpenChange?.(false);
-  }, [propsRef]);
+    table.resetPasteDialog(true);
+  }, [table]);
 
   const onContinue = React.useCallback(() => {
-    propsRef.current.onCellsPaste?.(expandRadioRef.current?.checked ?? false);
-  }, [propsRef]);
+    void table.pasteCells({
+      expandRows: expandRadioRef.current?.checked ?? false,
+    });
+  }, [table]);
 
   return (
     <Dialog open={pasteDialog.open} onOpenChange={onOpenChange}>
@@ -97,10 +95,10 @@ function PasteDialogImpl({
               defaultChecked
             />
             <div className="flex flex-col gap-1">
-              <span className="font-medium text-sm leading-none">
+              <span className="text-sm leading-none font-medium">
                 Create new rows
               </span>
-              <span className="text-muted-foreground text-sm">
+              <span className="text-sm text-muted-foreground">
                 Add {pasteDialog.rowsNeeded} new row
                 {pasteDialog.rowsNeeded !== 1 ? "s" : ""} to the table and paste
                 all data
@@ -110,10 +108,10 @@ function PasteDialogImpl({
           <label className="flex cursor-pointer items-start gap-3">
             <RadioItem name="expand-option" value="no-expand" />
             <div className="flex flex-col gap-1">
-              <span className="font-medium text-sm leading-none">
+              <span className="text-sm leading-none font-medium">
                 Keep current rows
               </span>
-              <span className="text-muted-foreground text-sm">
+              <span className="text-sm text-muted-foreground">
                 Paste only what fits in the existing rows
               </span>
             </div>
@@ -135,10 +133,10 @@ function RadioItem({ className, ...props }: React.ComponentProps<"input">) {
     <input
       type="radio"
       className={cn(
-        "relative size-4 shrink-0 appearance-none rounded-full border border-input bg-background shadow-xs outline-none transition-[color,box-shadow]",
+        "relative size-4 shrink-0 appearance-none rounded-full border border-input bg-background shadow-xs transition-[color,box-shadow] outline-none",
         "text-primary focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
         "disabled:cursor-not-allowed disabled:opacity-50",
-        "checked:before:absolute checked:before:start-1/2 checked:before:top-1/2 checked:before:size-2 checked:before:-translate-x-1/2 checked:before:-translate-y-1/2 checked:before:rounded-full checked:before:bg-primary checked:before:content-['']",
+        "checked:before:absolute checked:before:inset-s-1/2 checked:before:top-1/2 checked:before:size-2 checked:before:-translate-x-1/2 checked:before:-translate-y-1/2 checked:before:rounded-full checked:before:bg-primary checked:before:content-['']",
         "dark:bg-input/30",
         className,
       )}

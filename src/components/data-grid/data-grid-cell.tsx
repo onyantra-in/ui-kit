@@ -1,153 +1,280 @@
 "use client";
 
+import { CircleAlert } from "lucide-react";
+import type { Cell, RowData, Table } from "@tanstack/react-table";
+
+import { useIsHydrated } from "@base-ui/utils/hydration";
+import { ownerDocument } from "@base-ui/utils/owner";
+import { activeElement, contains } from "@base-ui/utils/shadowDom";
+import { useIsoLayoutEffect } from "@base-ui/utils/useIsoLayoutEffect";
+import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
+import { cn } from "@/lib/utils";
 import * as React from "react";
 
+import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type {
+  DataGridCellProps,
+  StopEditingOptions,
+} from "@/lib/data-grid-types";
+import type { CellFormat } from "@/lib/data-grid-utils";
+
 import {
-  ActionCell,
-  CheckboxCell,
-  ComboboxCell,
-  DateCell,
-  FileCell,
-  IntCell,
-  LongTextCell,
-  MultiSelectCell,
-  NumberCell,
-  SelectCell,
-  ShortTextCell,
-  UrlCell,
-} from "../data-grid/data-grid-cell-variants";
-import type { DataGridCellProps } from "../../types/data-grid";
+  CELL_TINTS,
+  getCellFocusTarget,
+  getCellLayoutStyle,
+  getIsInGridPopup,
+  getGroupBoundaryClassNames,
+} from "@/lib/data-grid-utils";
 
-export const DataGridCell = React.memo(DataGridCellImpl, (prev, next) => {
-  // Fast path: check stable primitive props first
-  if (prev.isFocused !== next.isFocused) return false;
-  if (prev.isEditing !== next.isEditing) return false;
-  if (prev.isSelected !== next.isSelected) return false;
-  if (prev.isSearchMatch !== next.isSearchMatch) return false;
-  if (prev.isActiveSearchMatch !== next.isActiveSearchMatch) return false;
-  if (prev.readOnly !== next.readOnly) return false;
-  if (prev.rowIndex !== next.rowIndex) return false;
-  if (prev.columnId !== next.columnId) return false;
-  if (prev.rowHeight !== next.rowHeight) return false;
+interface DataGridCellElementProps<TData extends RowData>
+  extends DataGridCellProps<TData>, React.ComponentProps<"div"> {
+  onCommit?: (options?: StopEditingOptions) => void;
+  onCancel?: () => void;
+  commitOnEnter?: boolean;
+}
 
-  // Check cell value using row.original instead of getValue() for stability
-  // getValue() is unstable and recreates on every render, breaking memoization.
-  // Columns defined via accessorFn (no matching key on row.original — e.g. a
-  // derived/lookup display column) must run that function to get a real
-  // value; indexing row.original by columnId for them is always undefined on
-  // both sides, so the cell would never invalidate until an unrelated prop
-  // (like isFocused) happened to change it.
-  const prevAccessorFn = (
-    prev.cell.column.columnDef as {
-      accessorFn?: (row: unknown, index: number) => unknown;
-    }
-  ).accessorFn;
-  const nextAccessorFn = (
-    next.cell.column.columnDef as {
-      accessorFn?: (row: unknown, index: number) => unknown;
-    }
-  ).accessorFn;
-  const prevValue = prevAccessorFn
-    ? prevAccessorFn(prev.cell.row.original, prev.cell.row.index)
-    : (prev.cell.row.original as Record<string, unknown>)[prev.columnId];
-  const nextValue = nextAccessorFn
-    ? nextAccessorFn(next.cell.row.original, next.cell.row.index)
-    : (next.cell.row.original as Record<string, unknown>)[next.columnId];
-  if (prevValue !== nextValue) {
-    return false;
-  }
-
-  // Check cell/row identity
-  if (prev.cell.row.id !== next.cell.row.id) return false;
-
-  // Re-render if the column's cell config changed (e.g. async-loaded
-  // dropdown/combobox `options` resolved) even though the stored value
-  // itself (the raw id/uuid) is unchanged — otherwise select/combobox cells
-  // keep showing the raw id until something else forces a re-render.
-  if (
-    prev.cell.column.columnDef.meta?.cell !==
-    next.cell.column.columnDef.meta?.cell
-  ) {
-    return false;
-  }
-
-  return true;
-}) as typeof DataGridCellImpl;
-
-function DataGridCellImpl<TData>({
+export function DataGridCell<TData extends RowData>({
   cell,
-  tableMeta,
-  rowIndex,
-  columnId,
-  isFocused,
+  columnIndex,
   isEditing,
+  isFocused,
   isSelected,
   isSearchMatch,
   isActiveSearchMatch,
+  presence,
+  errorMessage,
   readOnly,
   rowHeight,
-}: DataGridCellProps<TData>) {
-  const cellOpts = cell.column.columnDef.meta?.cell;
-  const variant = cellOpts?.variant ?? "text";
+  width,
+  pinned,
+  pinnedOffset,
+  grow,
+  showStartBorder,
+  showEndBorder,
+  onCommit,
+  onCancel,
+  onKeyDown: onKeyDownProp,
+  commitOnEnter = false,
+  className,
+  style,
+  ref,
+  ...props
+}: DataGridCellElementProps<TData>) {
+  const rowId = cell.row.id;
+  const columnId = cell.column.id;
+  const errorId = React.useId();
+  const isInvalid = errorMessage !== undefined;
+  const showError = isInvalid && !isEditing;
+  const cellRef = React.useRef<HTMLDivElement>(null);
+  const composedRef = useMergedRefs(ref, cellRef);
 
-  let Comp: React.ComponentType<DataGridCellProps<TData>>;
+  useIsoLayoutEffect(() => {
+    if (!isFocused || isEditing) return;
+    const element = cellRef.current;
+    const grid = element?.closest('[role="grid"]');
+    const doc = ownerDocument(element ?? null);
+    const active = activeElement(doc);
+    if (!element || !grid || contains(element, active)) return;
+    const isPageFocused = !active || active === doc.body;
+    const activeGrid = active
+      ?.closest('[data-slot="data-grid-cell"]')
+      ?.closest('[role="grid"]');
+    if (!isPageFocused && active !== grid && activeGrid !== grid) return;
+    getCellFocusTarget(element).focus({ preventScroll: true });
+  }, [isFocused, isEditing]);
 
-  switch (variant) {
-    case "short-text":
-      Comp = ShortTextCell;
-      break;
-    case "long-text":
-      Comp = LongTextCell;
-      break;
-    case "number":
-      Comp = NumberCell;
-      break;
-    case "int":
-      Comp = IntCell;
-      break;
-    case "url":
-      Comp = UrlCell;
-      break;
-    case "checkbox":
-      Comp = CheckboxCell;
-      break;
-    case "action":
-      Comp = ActionCell;
-      break;
-    case "select":
-      Comp = SelectCell;
-      break;
-    case "multi-select":
-      Comp = MultiSelectCell;
-      break;
-    case "combobox":
-      Comp = ComboboxCell;
-      break;
-    case "date":
-      Comp = DateCell;
-      break;
-    case "file":
-      Comp = FileCell;
-      break;
+  const isSelectionTinted = isSelected && !isEditing;
+  const isTinted = isSelectionTinted || isSearchMatch || isActiveSearchMatch;
 
-    default:
-      Comp = ShortTextCell;
-      break;
-  }
+  const onKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const wasPrevented = event.defaultPrevented;
+      onKeyDownProp?.(event);
+      if (!wasPrevented && event.defaultPrevented) return;
+
+      if (isEditing) {
+        const commit = (options?: StopEditingOptions) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (onCommit) {
+            onCommit(options);
+          } else {
+            cell.table.stopEditing(options);
+          }
+        };
+
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (onCancel) {
+            onCancel();
+          } else {
+            cell.table.stopEditing();
+          }
+        } else if (event.key === "Tab") {
+          commit({ direction: event.shiftKey ? "shift+tab" : "tab" });
+        } else if (event.key === "Enter") {
+          if (commitOnEnter) {
+            commit({ moveToNextRow: true });
+          } else if (event.ctrlKey || event.metaKey) {
+            commit();
+          }
+        }
+        return;
+      }
+
+      if (
+        event.defaultPrevented ||
+        getIsInGridPopup(event.target, event.currentTarget)
+      ) {
+        return;
+      }
+
+      if (
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === "PageUp" ||
+        event.key === "PageDown" ||
+        event.key === "Tab"
+      ) {
+        return;
+      }
+
+      if (!isFocused || readOnly) return;
+
+      const isPrintable =
+        event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+
+      if (event.key === "F2" || event.key === "Enter" || isPrintable) {
+        event.preventDefault();
+        event.stopPropagation();
+        cell.startEditing(isPrintable ? { pendingChar: event.key } : undefined);
+      }
+    },
+    [
+      cell,
+      onKeyDownProp,
+      isFocused,
+      isEditing,
+      readOnly,
+      onCommit,
+      onCancel,
+      commitOnEnter,
+    ],
+  );
 
   return (
-    <Comp
-      cell={cell}
-      tableMeta={tableMeta}
-      rowIndex={rowIndex}
-      columnId={columnId}
-      rowHeight={rowHeight}
-      isEditing={isEditing}
-      isFocused={isFocused}
-      isSelected={isSelected}
-      isSearchMatch={isSearchMatch}
-      isActiveSearchMatch={isActiveSearchMatch}
-      readOnly={readOnly}
-    />
+    <div
+      role="gridcell"
+      aria-colindex={columnIndex + 1}
+      aria-selected={isSelected}
+      aria-invalid={isInvalid || undefined}
+      aria-describedby={isInvalid ? errorId : undefined}
+      title={showError ? errorMessage : undefined}
+      aria-readonly={readOnly || undefined}
+      {...props}
+      ref={composedRef}
+      data-slot="data-grid-cell"
+      data-row-id={rowId}
+      data-column-id={columnId}
+      data-invalid={isInvalid ? "" : undefined}
+      data-editing={isEditing ? "" : undefined}
+      data-focused={isFocused ? "" : undefined}
+      data-selected={isSelected ? "" : undefined}
+      tabIndex={isFocused && !isEditing ? 0 : -1}
+      className={cn(
+        "h-full px-2 text-start text-sm outline-none **:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:w-fit **:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:max-w-full **:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:wrap-anywhere",
+        rowHeight === "short"
+          ? "pt-1 pb-1 has-data-[slot=checkbox]:pt-1.5 has-data-[slot=switch]:pt-1.5"
+          : "pt-1.75 pb-2 has-data-[slot=checkbox]:pt-2.5 has-data-[slot=switch]:pt-2.5",
+        {
+          grow,
+          "border-s": showStartBorder,
+          "border-e": showEndBorder,
+          ...getGroupBoundaryClassNames(cell.column, { showStartBorder, showEndBorder }),
+          "ring-1 ring-inset": isFocused || !!presence || isInvalid,
+          "ring-destructive": isInvalid && !isFocused && !presence,
+          "pe-7": showError,
+          "ring-ring": isFocused,
+          "bg-background": !isTinted && !isInvalid,
+          [CELL_TINTS.invalid]: isInvalid && !isTinted,
+          [CELL_TINTS.tinted]: isTinted || isInvalid,
+          [CELL_TINTS.selected]: isSelectionTinted,
+          [CELL_TINTS.activeSearchMatch]:
+            isActiveSearchMatch && !isSelectionTinted,
+          [CELL_TINTS.searchMatch]:
+            isSearchMatch && !isActiveSearchMatch && !isSelectionTinted,
+          [CELL_TINTS.darkActiveSearchMatch]: isActiveSearchMatch,
+          [CELL_TINTS.darkSearchMatch]: isSearchMatch && !isActiveSearchMatch,
+          "cursor-default": !isEditing,
+          "pointer-coarse:text-base": isEditing,
+          "**:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:block **:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:truncate":
+            rowHeight === "short",
+          "**:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:line-clamp-2":
+            rowHeight === "medium",
+          "**:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:line-clamp-3":
+            rowHeight === "tall",
+          "**:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:line-clamp-4":
+            rowHeight === "extra-tall",
+        },
+        className,
+      )}
+      style={{
+        ...getCellLayoutStyle({
+          width,
+          pinned,
+          pinnedOffset,
+        }),
+        ...(presence && !isFocused
+          ? ({ "--tw-ring-color": presence.color } as React.CSSProperties)
+          : null),
+        ...style,
+      }}
+      onKeyDown={onKeyDown}
+    >
+      {props.children}
+      {isInvalid && (
+        <span id={errorId} hidden>
+          {errorMessage}
+        </span>
+      )}
+      {showError && (
+        <CircleAlert
+          aria-hidden="true"
+          className="pointer-events-none absolute end-2 top-2.5 size-3.5 text-destructive"
+        />
+      )}
+    </div>
   );
+}
+
+export function useCellValue<TData extends RowData>(
+  cell: Cell<DataGridFeatures, TData>,
+) {
+  const { table } = cell;
+  const rowId = cell.row.id;
+  const columnId = cell.column.id;
+
+  const subscribe = React.useCallback(
+    (onChange: () => void) => table.subscribeCell(rowId, columnId, onChange),
+    [table, rowId, columnId],
+  );
+  const getValue = () => cell.getValue();
+
+  return React.useSyncExternalStore(subscribe, getValue, getValue);
+}
+
+export function useCellFormat<TData extends RowData>(
+  table: Table<DataGridFeatures, TData>,
+): CellFormat {
+  const isHydrated = useIsHydrated();
+  const { locale } = table.options;
+  // The server can't know the browser's locale or timezone, so the server and hydration renders use fixed ones.
+  return isHydrated
+    ? { locale }
+    : { locale: locale ?? "en-US", timeZone: "UTC" };
 }

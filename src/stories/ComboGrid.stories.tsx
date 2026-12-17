@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import type { DataGridFeatures } from "@/lib/data-grid-features";
 import { ComboGrid } from "@/components/combo-grid/combo-grid";
 
 const meta: Meta<typeof ComboGrid> = {
@@ -70,28 +71,26 @@ const initialTaskData: Task[] = [
 function BasicComboGridExample() {
   const [data, setData] = React.useState(initialTaskData);
 
-  const columns = React.useMemo<ColumnDef<Task>[]>(
+  const columns = React.useMemo<ColumnDef<DataGridFeatures, Task>[]>(
     () => [
       {
         id: "name",
         accessorKey: "name",
         header: "Task",
         size: 2000,
-        meta: { cell: { variant: "short-text" } },
+        meta: { variant: "text" },
       },
       {
         id: "status",
         accessorKey: "status",
         header: "Status",
         meta: {
-          cell: {
-            variant: "select",
+          variant: "select",
             options: [
               { label: "To Do", value: "todo" },
               { label: "In Progress", value: "in-progress" },
               { label: "Completed", value: "completed" },
             ],
-          },
         },
       },
       {
@@ -99,27 +98,25 @@ function BasicComboGridExample() {
         accessorKey: "priority",
         header: "Priority",
         meta: {
-          cell: {
-            variant: "select",
+          variant: "select",
             options: [
               { label: "Low", value: "low" },
               { label: "Medium", value: "medium" },
               { label: "High", value: "high" },
             ],
-          },
         },
       },
       {
         id: "assignee",
         accessorKey: "assignee",
         header: "Assignee",
-        meta: { cell: { variant: "short-text" } },
+        meta: { variant: "text" },
       },
       {
         id: "dueDate",
         accessorKey: "dueDate",
         header: "Due Date",
-        meta: { cell: { variant: "date" } },
+        meta: { variant: "date" },
       },
     ],
     [],
