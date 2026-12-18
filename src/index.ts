@@ -60,6 +60,7 @@ export { useVoiceInput } from './hooks/useVoiceInput';
 export type { UseVoiceInputOptions, UseVoiceInputReturn } from './hooks/useVoiceInput';
 
 export { useDataGrid } from './hooks/use-data-grid';
+export { useDataGridRowSelection } from './hooks/use-data-grid-row-selection';
 export { DataGrid } from "./components/data-grid/data-grid";
 export type {
   CellPosition,
@@ -69,6 +70,7 @@ export type {
   DataGridColumnMeta,
   FileCellData,
 } from "./lib/data-grid-types";
+export type { DataGridColumnDef, DataGridFeatures } from "./lib/data-grid-features";
 export { ComboGrid } from "./components/combo-grid/combo-grid";
 
 // Utilities

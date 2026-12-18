@@ -4,15 +4,15 @@ import { useIsoLayoutEffect } from "@base-ui/utils/useIsoLayoutEffect";
 import { type Cell, flexRender, type RowData } from "@tanstack/react-table";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { DataGridCellProps } from "@/lib/data-grid-types";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { DataGridCellProps } from "../../lib/data-grid-types";
 
 import {
   getHasCustomCell,
   getHasCustomCellContent,
-} from "@/lib/data-grid-utils";
-import { DataGridCell } from "@/components/data-grid/data-grid-cell";
-import { DataGridCellPreview } from "@/components/data-grid/data-grid-cell-preview";
+} from "../../lib/data-grid-utils";
+import { DataGridCell } from "./data-grid-cell";
+import { DataGridCellPreview } from "./data-grid-cell-preview";
 import {
   ActionCell,
   BooleanCell,
@@ -26,7 +26,7 @@ import {
   SelectCell,
   ShortTextCell,
   UrlCell,
-} from "@/components/data-grid/data-grid-cell-variants";
+} from "./data-grid-cell-variants";
 
 interface DataGridDataCellProps<
   TData extends RowData,
@@ -140,11 +140,19 @@ function DataGridDataCellImpl<TData extends RowData>({
 
   if (hasCustomCell) {
     return (
-      <DataGridCell key={rowId} {...props}>
-        <DataGridCustomCellContent
-          cell={cell}
-          errorMessage={props.errorMessage}
-        />
+      <DataGridCell
+        key={rowId}
+        {...props}
+        className={props.rowHeight === "short" ? "flex items-center" : undefined}
+      >
+        {/* The content slot gives custom cells the same row-height rule as
+            built-in ones: one truncated line when short, clamped when taller. */}
+        <div data-slot="data-grid-cell-content">
+          <DataGridCustomCellContent
+            cell={cell}
+            errorMessage={props.errorMessage}
+          />
+        </div>
       </DataGridCell>
     );
   }

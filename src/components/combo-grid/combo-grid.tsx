@@ -5,16 +5,16 @@ import type { ColumnDef, RowData } from "@tanstack/react-table";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { DataChangeDetails } from "@/lib/data-grid-types";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { DataChangeDetails } from "../../lib/data-grid-types";
 
-import { Button } from "@/components/base/button";
-import { Input } from "@/components/base/input";
-import { DataGrid } from "@/components/data-grid/data-grid";
-import { Checkbox } from "@/components/data-grid/ui/checkbox";
-import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
-import { useDataGrid, type UseDataGridProps } from "@/hooks/use-data-grid";
-import { cn } from "@/lib/utils";
+import { Button } from "../base/button";
+import { Input } from "../base/input";
+import { DataGrid } from "../data-grid/data-grid";
+import { Checkbox } from "../data-grid/ui/checkbox";
+import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
+import { useDataGrid, type UseDataGridProps } from "../../hooks/use-data-grid";
+import { cn } from "../../lib/utils";
 
 // Mirrors the grid's own selected-row look. Each cell paints an opaque
 // background, so the tint is also applied as an inline style per cell.
@@ -32,6 +32,8 @@ interface ComboGridProps<TData extends RowData>
   maxHeight?: string | null;
   stretchColumns?: boolean;
   searchPlaceholder?: string;
+  /** Replaces the default fuzzy match across accessor columns. Return true to keep the row. */
+  filterRow?: (row: TData, query: string) => boolean;
 }
 
 function getSearchValue<TData extends RowData>(
@@ -69,6 +71,7 @@ export function ComboGrid<TData extends RowData>({
   stretchColumns,
   className,
   searchPlaceholder = "Search...",
+  filterRow,
   ...rest
 }: ComboGridProps<TData>) {
   const [query, setQuery] = React.useState("");
@@ -116,13 +119,14 @@ export function ComboGrid<TData extends RowData>({
   const filteredData = React.useMemo(() => {
     const needle = appliedQuery.trim();
     if (!needle) return data;
+    if (filterRow) return data.filter((row) => filterRow(row, needle));
     return data.filter((row, index) =>
       columns.some((column) => {
         const value = getSearchValue(column, row, index);
         return value != null && rankItem(String(value), needle).passed;
       }),
     );
-  }, [data, columns, appliedQuery]);
+  }, [data, columns, appliedQuery, filterRow]);
 
   const getRowId = rest.getRowId;
   const onFilteredDataChange = React.useCallback(

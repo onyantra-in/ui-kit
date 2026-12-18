@@ -1,5 +1,5 @@
 import { LoaderIcon } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 
 export interface LoaderProps {
   /** Loading state. Defaults to Boolean(text) if not provided. */

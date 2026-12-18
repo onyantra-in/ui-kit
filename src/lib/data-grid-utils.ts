@@ -33,7 +33,7 @@ import {
   ToggleRightIcon,
 } from "lucide-react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "./data-grid-features";
 import type {
   CellPosition,
   ColumnValueReader,
@@ -42,7 +42,7 @@ import type {
   DataGridColumnMeta,
   FileCellData,
   RowHeightValue,
-} from "@/lib/data-grid-types";
+} from "./data-grid-types";
 
 const DOMAIN_REGEX = /^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}.*)?$/;
@@ -267,9 +267,12 @@ export function parsePastedCellValue(
     case "action":
       return null;
     case "multi-select": {
+      // Per-row option functions can't be validated without the row.
+      const multiOptions = meta.options;
+      if (typeof multiOptions === "function") return null;
       const values = parseMultiSelectValues(text);
       const validated = values.flatMap((item) => {
-        const matched = matchSelectOption(item, meta.options);
+        const matched = matchSelectOption(item, multiOptions);
         return matched ? [matched] : [];
       });
       return values.length > 0 && validated.length === 0

@@ -5,7 +5,7 @@ import type {
 } from "@tanstack/react-table";
 import type * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "./data-grid-features";
 
 export type Direction = "ltr" | "rtl";
 
@@ -54,7 +54,9 @@ export interface ColumnVariantOptions {
     options: ColumnSelectOption[];
   };
   "multi-select": {
-    options: ColumnSelectOption[];
+    /** Static list, or a function of the row for per-row options. */
+    // biome-ignore lint/suspicious/noExplicitAny: row type is erased in column meta
+    options: ColumnSelectOption[] | ((row: any, rowIndex: number) => ColumnSelectOption[]);
   };
   combobox: {
     /** Static list, or a function of the row for per-row options. */
@@ -97,12 +99,19 @@ export type DataGridColumnMeta = {
   /** Darkens the start/end border to mark this column as a column-group edge. */
   groupBoundary?: "start" | "end" | "both";
   /**
+   * Extra classes for the column's cells. Merged last, so it can override the
+   * defaults, e.g. `p-0` to remove the cell padding.
+   */
+  cellClassName?: string;
+  /**
    * Control shown in the column filter row of a read-only grid. Defaults to
    * "select" for select, multi-select and boolean columns, otherwise "text".
+   * "multi-select" keeps rows matching any chosen option; its filter value is
+   * a string array, e.g. for `initialState.columnFilters`.
    */
-  filterVariant?: "text" | "select";
+  filterVariant?: "text" | "select" | "multi-select";
   /**
-   * Dropdown choices for `filterVariant: "select"`. Defaults to the column's
+   * Dropdown choices for `filterVariant: "select"` or `"multi-select"`. Defaults to the column's
    * own options, or to the distinct values found in the data.
    */
   filterOptions?: ColumnSelectOption[];

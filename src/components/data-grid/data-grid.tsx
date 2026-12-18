@@ -18,12 +18,12 @@ import {
   type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { ColumnWindow } from "@/lib/data-grid-types";
-import type { useDataGrid } from "@/hooks/use-data-grid";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { ColumnWindow } from "../../lib/data-grid-types";
+import type { useDataGrid } from "../../hooks/use-data-grid";
 
 import {
   getColumnBorderVisibility,
@@ -33,21 +33,21 @@ import {
   getRowHeightValue,
   getWindowedColumns,
   getGroupBoundaryClassNames,
-} from "@/lib/data-grid-utils";
-import { DataGridColumnHeader } from "@/components/data-grid/data-grid-column-header";
-import { DataGridColumnFilterRow } from "@/components/data-grid/data-grid-column-filters";
+} from "../../lib/data-grid-utils";
+import { DataGridColumnHeader } from "./data-grid-column-header";
+import { DataGridColumnFilterRow } from "./data-grid-column-filters";
 import {
   DataGridContextMenu,
   type DataGridContextMenuProps,
-} from "@/components/data-grid/data-grid-context-menu";
-import { DataGridPasteDialog } from "@/components/data-grid/data-grid-paste-dialog";
+} from "./data-grid-context-menu";
+import { DataGridPasteDialog } from "./data-grid-paste-dialog";
 import {
   DataGridRow,
   DataGridRowContext,
-} from "@/components/data-grid/data-grid-row";
-import { Loader } from "@/components/base/loader";
-import { DataGridSearch } from "@/components/data-grid/data-grid-search";
-import { DataGridSeparatorRow } from "@/components/data-grid/data-grid-separator-row";
+} from "./data-grid-row";
+import { Loader } from "../base/loader";
+import { DataGridSearch } from "./data-grid-search";
+import { DataGridSeparatorRow } from "./data-grid-separator-row";
 
 const VIEWPORT_OFFSET = 1;
 const COLUMN_OVERSCAN = 2;

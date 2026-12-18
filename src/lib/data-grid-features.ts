@@ -16,6 +16,7 @@ import {
   makeStateUpdater,
   metaHelper,
   type OnChangeFn,
+  type ColumnDef,
   type RowData,
   rowSelectionFeature,
   rowSortingFeature,
@@ -54,7 +55,7 @@ import type {
   StopEditingOptions,
   UndoRedoState,
   UpdateCellsOptions,
-} from "@/lib/data-grid-types";
+} from "./data-grid-types";
 
 import {
   coreRowModelVersions,
@@ -63,7 +64,7 @@ import {
   createDataGridSortedRowModel,
   patchedRows,
   rowChangeHints,
-} from "@/lib/data-grid-row-models";
+} from "./data-grid-row-models";
 import {
   getCellKey,
   getColumnValueReader,
@@ -85,7 +86,7 @@ import {
   serializeCellValue,
   stringifyUnknown,
   swapItems,
-} from "@/lib/data-grid-utils";
+} from "./data-grid-utils";
 
 type DataGridInstance = Table<DataGridFeatures, RowData>;
 type DataGridColumnInstance = Column<DataGridFeatures, RowData>;
@@ -229,6 +230,11 @@ interface TableOptions_DataGridNavigation {
    */
   // biome-ignore lint/suspicious/noExplicitAny: row type is erased in table options
   isSeparatorRow?: (rowData: any) => boolean;
+  /**
+   * Called when a Tab press that commits a cell edit has no next cell, i.e. it
+   * was the last cell of the last row. `useDataGrid` uses it to append a row.
+   */
+  onTabPastLastCell?: () => void;
 }
 
 interface NavigateOptions {
@@ -572,7 +578,21 @@ const dataGridCellEditingFeature: TableFeature = {
           const direction = options?.moveToNextRow
             ? "down"
             : options?.direction;
-          if (direction) instance.navigate(direction);
+          if (!direction) return;
+
+          const focused = instance.getFocusedCell();
+          if (
+            direction === "tab" &&
+            focused &&
+            !instance.getNavigationTarget(
+              { rowId: focused.row.id, columnId: focused.column.id },
+              direction,
+            )
+          ) {
+            instance.options.onTabPastLastCell?.();
+            return;
+          }
+          instance.navigate(direction);
         },
       },
       table_getEditingDraft: { fn: () => getEditingDraft(instance) },
@@ -3308,3 +3328,10 @@ export const dataGridFeatures = tableFeatures({
 });
 
 export type DataGridFeatures = typeof dataGridFeatures;
+
+/** Column definition for a `useDataGrid` table, with the grid features filled in. */
+export type DataGridColumnDef<TData extends RowData, TValue = unknown> = ColumnDef<
+  DataGridFeatures,
+  TData,
+  TValue
+>;

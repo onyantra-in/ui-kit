@@ -10,36 +10,29 @@ import type {
 import { X } from "lucide-react";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { ColumnWindow } from "@/lib/data-grid-types";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { ColumnWindow } from "../../lib/data-grid-types";
 
-import { SimpleCombobox } from "@/components/SimpleCombobox";
-import { Input } from "@/components/data-grid/ui/input";
-import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import { SimpleCombobox } from "../SimpleCombobox";
+import { Input } from "./ui/input";
+import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
 import {
   getColumnFilterOptions,
   getColumnFilterVariant,
   getDistinctFilterOptions,
-} from "@/lib/data-grid-text-filter";
+} from "../../lib/data-grid-text-filter";
 import {
   getColumnBorderVisibility,
   getColumnLabel,
   getColumnPinningStyle,
   getHeaderSizeVar,
   getWindowedColumns,
-} from "@/lib/data-grid-utils";
-import { cn } from "@/lib/utils";
+} from "../../lib/data-grid-utils";
+import { cn } from "../../lib/utils";
 
 const FILTER_DEBOUNCE_MS = 250;
-// SimpleCombobox sizes itself from --control-h and spaces its children with
-// space-y-1.5, so scale it down for the filter row instead of fighting its
-// classes. The addon padding goes too, or the clear/arrow buttons overflow.
-const COMBOBOX_FILTER_CLASS_NAME = cn(
-  "space-y-0 [--control-h:1.5rem] [--control-h-xs:1.125rem]",
-  "[&_[data-slot=input-group]]:rounded-md",
-  "[&_[data-slot=input-group-addon]]:py-0",
-  "[&_[data-slot=input-group-control]]:text-xs md:[&_[data-slot=input-group-control]]:text-xs",
-);
+// SimpleCombobox spaces its children with space-y-1.5; the filter row has no label.
+const COMBOBOX_FILTER_CLASS_NAME = "space-y-0";
 
 interface DataGridColumnFilterRowProps<TData extends RowData> {
   table: ReactTable<DataGridFeatures, TData, unknown>;
@@ -96,7 +89,7 @@ export function DataGridColumnFilterRow<TData extends RowData>({
                 role="columnheader"
                 aria-colindex={colIndex + 1}
                 data-column-id={column.id}
-                className={cn("bg-background px-1.5 py-0.5", {
+                className={cn("bg-background p-0.5", {
                   grow: stretchColumns && !isSelectColumn,
                   "border-e": showEndBorder && !isSelectColumn,
                   "border-s": showStartBorder && !isSelectColumn,
@@ -107,7 +100,13 @@ export function DataGridColumnFilterRow<TData extends RowData>({
                 }}
               >
                 {!isSelectColumn && column.getCanFilter() ? (
-                  getColumnFilterVariant(column) === "select" ? (
+                  getColumnFilterVariant(column) === "multi-select" ? (
+                    <ColumnFilterMultiSelect
+                      table={table}
+                      column={column}
+                      value={Array.isArray(filterValue) ? filterValue : []}
+                    />
+                  ) : getColumnFilterVariant(column) === "select" ? (
                     <ColumnFilterSelect
                       table={table}
                       column={column}
@@ -163,6 +162,42 @@ function ColumnFilterSelect<TData extends RowData>({
   );
 }
 
+interface ColumnFilterMultiSelectProps<TData extends RowData> {
+  table: ReactTable<DataGridFeatures, TData, unknown>;
+  column: Column<DataGridFeatures, TData>;
+  value: string[];
+}
+
+function ColumnFilterMultiSelect<TData extends RowData>({
+  table,
+  column,
+  value,
+}: ColumnFilterMultiSelectProps<TData>) {
+  const data = table.options.data;
+  const options = React.useMemo(
+    () => getColumnFilterOptions(column) ?? getDistinctFilterOptions(table, column),
+    // The distinct values depend on the rows, so recompute when they change.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [column, table, data],
+  );
+
+  return (
+    <SimpleCombobox
+      multiple
+      options={options.map(({ value: optionValue, label }) => ({
+        value: optionValue,
+        label,
+      }))}
+      value={value}
+      onValueChange={(next) =>
+        column.setFilterValue(next.length > 0 ? next : undefined)
+      }
+      placeholder="All"
+      className={COMBOBOX_FILTER_CLASS_NAME}
+    />
+  );
+}
+
 interface ColumnFilterInputProps<TData extends RowData> {
   column: Column<DataGridFeatures, TData>;
   value: string;
@@ -213,7 +248,7 @@ function ColumnFilterInput<TData extends RowData>({
         aria-label={`Filter ${getColumnLabel(column)}`}
         autoComplete="off"
         spellCheck={false}
-        className="h-6 rounded-md px-2 pe-6 text-xs md:text-xs"
+        className="pe-7"
       />
       {text !== "" ? (
         <button

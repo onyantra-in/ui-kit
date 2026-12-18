@@ -10,6 +10,7 @@ import { Button, Input } from "@/components/base";
 import { SimpleSelect } from "@/components/SimpleSelect";
 import { DataGrid } from "@/components/data-grid/data-grid";
 import { useDataGrid } from "@/hooks/use-data-grid";
+import { useDataGridRowSelection } from "@/hooks/use-data-grid-row-selection";
 
 const meta: Meta<typeof DataGrid> = {
   title: "Components/DataGrid",
@@ -172,6 +173,68 @@ function BasicExample() {
 }
 
 export const Basic: Story = { render: () => <BasicExample /> };
+
+type NoteRow = { id: string; item: string; qty: number; last: string };
+
+const LAST_COLUMN_OPTIONS = [
+  { value: "a", label: "Alpha" },
+  { value: "b", label: "Beta" },
+  { value: "c", label: "Gamma" },
+];
+
+const LAST_COLUMNS: Record<string, ColumnDef<DataGridFeatures, NoteRow>> = {
+  text: { id: "last", accessorKey: "last", header: "Note", size: 200, meta: { label: "Note", variant: "text" } },
+  select: { id: "last", accessorKey: "last", header: "Piece", size: 200, meta: { label: "Piece", variant: "select", options: LAST_COLUMN_OPTIONS } },
+  combobox: { id: "last", accessorKey: "last", header: "Assignee", size: 200, meta: { label: "Assignee", variant: "combobox", options: LAST_COLUMN_OPTIONS } },
+  date: { id: "last", accessorKey: "last", header: "Due", size: 200, meta: { label: "Due", variant: "date" } },
+  utility: { id: "last", accessorKey: "last", header: "Actions", size: 120, enableCellSelection: false, enableCellEditing: false, meta: { cellClassName: "px-1 py-0" }, cell: () => <div data-testid="icon" className="size-6 rounded bg-primary/40" /> },
+  custom: { id: "last", accessorKey: "last", header: "Custom", size: 200, enableCellEditing: false, meta: { cellClassName: "p-0" }, cell: () => "A very long custom rendered value that cannot fit in this column" },
+};
+
+function TabAddsRowsGrid({ lastVariant }: { lastVariant: keyof typeof LAST_COLUMNS }) {
+  const [data, setData] = React.useState<NoteRow[]>([
+    { id: "1", item: "Cotton yarn", qty: 12, last: "" },
+    { id: "2", item: "Polyester yarn", qty: 4, last: "" },
+  ]);
+  const nextId = React.useRef(3);
+  const columns = React.useMemo<ColumnDef<DataGridFeatures, NoteRow>[]>(
+    () => [
+      { id: "item", accessorKey: "item", header: "Item", size: 200, meta: { label: "Item", variant: "text" } },
+      { id: "qty", accessorKey: "qty", header: "Qty", size: 100, meta: { label: "Qty", variant: "number", min: 0, step: 1 } },
+      LAST_COLUMNS[lastVariant]!,
+    ],
+    [lastVariant],
+  );
+  const { table, ...gridProps } = useDataGrid<NoteRow>({
+    data,
+    columns,
+    onDataChange: setData,
+    getRowId: (row) => row.id,
+    createRow: () => ({ id: String(nextId.current++), item: "", qty: 0, last: "" }),
+    enableRowDeletion: true,
+  });
+  return (
+    <div data-testid={`grid-${lastVariant}`} className="space-y-1">
+      <p className="text-xs text-muted-foreground">Last column: {lastVariant}</p>
+      <DataGrid table={table} {...gridProps} height={170} stretchColumns />
+    </div>
+  );
+}
+
+function TabAddsRowsExample() {
+  return (
+    <div className="space-y-4 p-5">
+      <p className="text-sm text-muted-foreground">
+        Edit the last cell of the last row and press Tab to add a row.
+      </p>
+      {Object.keys(LAST_COLUMNS).map((variant) => (
+        <TabAddsRowsGrid key={variant} lastVariant={variant} />
+      ))}
+    </div>
+  );
+}
+
+export const TabAddsRows: Story = { render: () => <TabAddsRowsExample /> };
 
 // ─── Rich cell variants: every variant, plus runtime-added columns ────────────
 
@@ -399,8 +462,16 @@ function RowClickListExample() {
     },
   });
 
+  const selectedCount = Object.keys(useDataGridRowSelection(table)).length;
+
   return (
     <div className="space-y-3 p-5">
+      <p className="text-sm text-muted-foreground" data-testid="selected-count">
+        Selected rows: {selectedCount}
+      </p>
+      <button type="button" data-testid="outside" className="rounded-md border px-3 py-1 text-sm" disabled={selectedCount === 0}>
+        Acts on the selected row
+      </button>
       <p className="text-sm text-muted-foreground">
         Click a row, then use Up/Down. Enter and Delete reach <code>onRowKeyDown</code>. Last: {lastKey}
       </p>
@@ -468,13 +539,13 @@ function ColumnFiltersExample() {
 
   const columns = React.useMemo<TaskColumn[]>(
     () => [
-      { id: "name", accessorKey: "name", header: "Task", size: 300, meta: { label: "Task", variant: "text" } },
-      { id: "status", accessorKey: "status", header: "Status", meta: { label: "Status", variant: "select", options: STATUS_OPTIONS } },
-      { id: "priority", accessorKey: "priority", header: "Priority", meta: { label: "Priority", variant: "select", options: PRIORITY_OPTIONS } },
-      { id: "assignee", accessorKey: "assignee", header: "Assignee", size: 200, meta: { label: "Assignee", variant: "combobox", options: ASSIGNEE_OPTIONS, filterVariant: "select" } },
-      { id: "dueDate", accessorKey: "dueDate", header: "Due", meta: { label: "Due", variant: "date" } },
-      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", size: 110, meta: { label: "Estimate", variant: "number" } },
-      { id: "done", accessorKey: "done", header: "Done", size: 90, meta: { label: "Done", variant: "boolean" } },
+      { id: "name", accessorKey: "name", header: "Task", enableSorting: true, size: 300, meta: { label: "Task", variant: "text" } },
+      { id: "status", accessorKey: "status", header: "Status", enableSorting: true, meta: { label: "Status", variant: "select", options: STATUS_OPTIONS } },
+      { id: "priority", accessorKey: "priority", header: "Priority", enableSorting: true, meta: { label: "Priority", variant: "select", options: PRIORITY_OPTIONS, filterVariant: "multi-select" } },
+      { id: "assignee", accessorKey: "assignee", header: "Assignee", enableSorting: true, size: 200, meta: { label: "Assignee", variant: "combobox", options: ASSIGNEE_OPTIONS, filterVariant: "select" } },
+      { id: "dueDate", accessorKey: "dueDate", header: "Due", enableSorting: true, meta: { label: "Due", variant: "date" } },
+      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", enableSorting: true, size: 110, meta: { label: "Estimate", variant: "number" } },
+      { id: "done", accessorKey: "done", header: "Done", enableSorting: true, size: 90, meta: { label: "Done", variant: "boolean" } },
     ],
     [],
   );
@@ -484,6 +555,9 @@ function ColumnFiltersExample() {
     columns,
     readOnly: true,
     getRowId: (row) => row.id,
+    initialState: {
+      columnFilters: [{ id: "priority", value: PRIORITY_OPTIONS.slice(0, 2).map((option) => option.value) }],
+    },
   });
 
   function simulateLoad() {
@@ -495,7 +569,7 @@ function ColumnFiltersExample() {
     <div className="space-y-3 p-5">
       <div className="flex items-center gap-2">
         <span className="text-sm text-muted-foreground">
-          Read-only grid. Status, Priority and Done get dropdowns by default, Assignee opts in with filterVariant: "select", the rest are text boxes.
+          Read-only grid. Status, Priority and Done get dropdowns by default, Assignee opts in with filterVariant: "select", Priority is a multi-select starting with two options chosen, the rest are text boxes.
         </span>
         <button type="button" className="rounded-md border px-3 py-1 text-sm" onClick={simulateLoad}>
           Simulate loading
@@ -522,14 +596,14 @@ function TenThousandRowsExample() {
 
   const columns = React.useMemo<TaskColumn[]>(
     () => [
-      { id: "id", accessorKey: "id", header: "#", size: 80, enableCellEditing: false, meta: { label: "#", variant: "text" } },
-      { id: "name", accessorKey: "name", header: "Task", size: 320, meta: { label: "Task", variant: "long-text" } },
-      { id: "status", accessorKey: "status", header: "Status", meta: { label: "Status", variant: "select", options: STATUS_OPTIONS } },
-      { id: "priority", accessorKey: "priority", header: "Priority", meta: { label: "Priority", variant: "select", options: PRIORITY_OPTIONS } },
-      { id: "assignee", accessorKey: "assignee", header: "Assignee", size: 180, meta: { label: "Assignee", variant: "combobox", options: ASSIGNEE_OPTIONS } },
-      { id: "dueDate", accessorKey: "dueDate", header: "Due", meta: { label: "Due", variant: "date" } },
-      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", size: 110, meta: { label: "Estimate", variant: "number" } },
-      { id: "done", accessorKey: "done", header: "Done", size: 90, meta: { label: "Done", variant: "boolean" } },
+      { id: "id", accessorKey: "id", header: "#", enableSorting: true, size: 80, enableCellEditing: false, meta: { label: "#", variant: "text" } },
+      { id: "name", accessorKey: "name", header: "Task", enableSorting: true, size: 320, meta: { label: "Task", variant: "long-text" } },
+      { id: "status", accessorKey: "status", header: "Status", enableSorting: true, meta: { label: "Status", variant: "select", options: STATUS_OPTIONS } },
+      { id: "priority", accessorKey: "priority", header: "Priority", enableSorting: true, meta: { label: "Priority", variant: "select", options: PRIORITY_OPTIONS } },
+      { id: "assignee", accessorKey: "assignee", header: "Assignee", enableSorting: true, size: 180, meta: { label: "Assignee", variant: "combobox", options: ASSIGNEE_OPTIONS } },
+      { id: "dueDate", accessorKey: "dueDate", header: "Due", enableSorting: true, meta: { label: "Due", variant: "date" } },
+      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", enableSorting: true, size: 110, meta: { label: "Estimate", variant: "number" } },
+      { id: "done", accessorKey: "done", header: "Done", enableSorting: true, size: 90, meta: { label: "Done", variant: "boolean" } },
     ],
     [],
   );

@@ -24,7 +24,7 @@ import {
   table_autoResetSorting,
 } from "@tanstack/react-table/static-functions";
 
-import { getColumnValueReader } from "@/lib/data-grid-utils";
+import { getColumnValueReader } from "./data-grid-utils";
 
 export const patchedRows = new WeakSet();
 

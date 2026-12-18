@@ -9,14 +9,14 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 import type {
   ContextMenuBuiltInItem,
   ContextMenuCustomItems,
   ContextMenuState,
-} from "@/lib/data-grid-types";
+} from "../../lib/data-grid-types";
 
-import { getIsDataColumn } from "@/lib/data-grid-utils";
+import { getIsDataColumn } from "../../lib/data-grid-utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,7 +25,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/data-grid/ui/dropdown-menu";
+} from "./ui/dropdown-menu";
 
 export interface DataGridContextMenuProps<TData extends RowData = RowData> {
   table: ReactTable<DataGridFeatures, TData, unknown>;

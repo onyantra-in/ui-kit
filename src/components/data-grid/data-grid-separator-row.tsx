@@ -5,9 +5,9 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import { type Row, type RowData } from "@tanstack/react-table";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 
 interface DataGridSeparatorRowProps<TData extends RowData> {
   row: Row<DataGridFeatures, TData>;

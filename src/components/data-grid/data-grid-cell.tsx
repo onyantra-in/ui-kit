@@ -8,15 +8,15 @@ import { ownerDocument } from "@base-ui/utils/owner";
 import { activeElement, contains } from "@base-ui/utils/shadowDom";
 import { useIsoLayoutEffect } from "@base-ui/utils/useIsoLayoutEffect";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 import type {
   DataGridCellProps,
   StopEditingOptions,
-} from "@/lib/data-grid-types";
-import type { CellFormat } from "@/lib/data-grid-utils";
+} from "../../lib/data-grid-types";
+import type { CellFormat } from "../../lib/data-grid-utils";
 
 import {
   CELL_TINTS,
@@ -24,7 +24,7 @@ import {
   getCellLayoutStyle,
   getIsInGridPopup,
   getGroupBoundaryClassNames,
-} from "@/lib/data-grid-utils";
+} from "../../lib/data-grid-utils";
 
 interface DataGridCellElementProps<TData extends RowData>
   extends DataGridCellProps<TData>, React.ComponentProps<"div"> {
@@ -221,6 +221,7 @@ export function DataGridCell<TData extends RowData>({
           "**:data-[slot=data-grid-cell-content]:not-[[contenteditable=true]]:line-clamp-4":
             rowHeight === "extra-tall",
         },
+        cell.column.columnDef.meta?.cellClassName,
         className,
       )}
       style={{

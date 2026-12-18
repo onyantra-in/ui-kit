@@ -15,16 +15,16 @@ import {
   type Table,
   type TableState,
 } from "@tanstack/react-table";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 import type {
   CellError,
   CellPresence,
   ColumnWindow,
   RowHeightValue,
-} from "@/lib/data-grid-types";
+} from "../../lib/data-grid-types";
 
 import {
   CELL_TINTS,
@@ -36,8 +36,8 @@ import {
   getIsInGridPopup,
   getRowCellSelectionKey,
   getWindowedColumns,
-} from "@/lib/data-grid-utils";
-import { DataGridDataCell } from "@/components/data-grid/data-grid-data-cell";
+} from "../../lib/data-grid-utils";
+import { DataGridDataCell } from "./data-grid-data-cell";
 
 const EMPTY_CELL_SELECTION_BOUNDS: CellSelectionBounds[] = [];
 
@@ -255,8 +255,11 @@ function DataGridRowContent<TData extends RowData>({
 
         const isCellFocused = focusedColumnId === columnId;
         const isCellEditing = editingColumnId === columnId;
+        // List mode highlights the selected row even after cell selection is
+        // cleared, e.g. by a click outside the grid.
         const isCellSelected =
-          cellSelectionKey !== "" && getIsCellSelectedAt(cell, virtualRowIndex);
+          (isRowSelected && !!cell.table.options.enableRowClickSelection) ||
+          (cellSelectionKey !== "" && getIsCellSelectedAt(cell, virtualRowIndex));
         const isUtilityCell = !getIsDataColumn(cell.column);
 
         const isSearchMatch = searchMatchColumns?.has(columnId) ?? false;
@@ -407,7 +410,7 @@ function DataGridUtilityCellImpl<TData extends RowData>({
       data-focused={isFocused ? "" : undefined}
       tabIndex={-1}
       onFocus={onFocus}
-      className={cn("h-full px-3 outline-none", rowHeight === "short" ? "pt-1.5 pb-1.5" : "pt-1.75 pb-2", {
+      className={cn("h-full overflow-hidden px-3 text-sm text-ellipsis whitespace-nowrap outline-none", rowHeight === "short" ? "pt-1.5 pb-1.5" : "pt-1.75 pb-2", {
         grow,
         "border-s": showStartBorder,
         "border-e": showEndBorder,
@@ -415,7 +418,8 @@ function DataGridUtilityCellImpl<TData extends RowData>({
         [CELL_TINTS.tinted]: isRowSelected,
         [CELL_TINTS.selected]: isRowSelected,
         "ring-1 ring-ring ring-inset": isFocused,
-      })}
+        "flex items-center": rowHeight === "short",
+      }, cell.column.columnDef.meta?.cellClassName)}
       style={getCellLayoutStyle({ width, pinned, pinnedOffset })}
     >
       {flexRender(cell.column.columnDef.cell, cell.getContext())}

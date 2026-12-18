@@ -31,7 +31,7 @@ import type {
   CreateRowDetails,
   DataChangeDetails,
   NavigationDirection,
-} from "@/lib/data-grid-types";
+} from "../lib/data-grid-types";
 
 import {
   announce,
@@ -41,12 +41,12 @@ import {
   getIsSameCellValue,
   getRowSelectionMessage,
   getSortingKey,
-} from "@/lib/data-grid-announcer";
+} from "../lib/data-grid-announcer";
 import {
   type DataGridFeatures,
   dataGridFeatures,
-} from "@/lib/data-grid-features";
-import { textFilterFn } from "@/lib/data-grid-text-filter";
+} from "../lib/data-grid-features";
+import { textFilterFn } from "../lib/data-grid-text-filter";
 import {
   getCellElement,
   getCellFocusTarget,
@@ -66,8 +66,8 @@ import {
   renderDefaultCell,
   revokeFileObjectUrls,
   scrollCellIntoView,
-} from "@/lib/data-grid-utils";
-import { useDirection } from "@/components/data-grid/ui/direction";
+} from "../lib/data-grid-utils";
+import { useDirection } from "../components/data-grid/ui/direction";
 
 const OVERSCAN = 6;
 const VIEWPORT_OFFSET = 1;
@@ -647,6 +647,12 @@ function useDataGrid<TData extends RowData>({
         maxSize: MAX_COLUMN_SIZE,
         cell: renderDefaultCell,
         filterFn: textFilterFn<TData>(),
+        // Menu actions are opt-in per column, so a column without them is a
+        // plain label instead of a menu trigger.
+        enableHiding: false,
+        enableSorting: false,
+        enablePinning: false,
+        enableOrdering: false,
       }),
       [],
     );
@@ -786,6 +792,7 @@ function useDataGrid<TData extends RowData>({
       onCellScroll: (cell) =>
         revealCell(cell, { shouldFocus: false, shouldScroll: true }),
       onCellFocus: (cell) => focusCellElement(cell),
+      onTabPastLastCell: () => onRowAddRef.current(),
       onClipboardNotice: (notice) => {
         if (notice.paste) {
           announce(messagesRef.current.cellsPasted(notice.paste));
@@ -933,6 +940,9 @@ function useDataGrid<TData extends RowData>({
       ),
     [addRow, getNavigableColumnIds, getIsDataColumnId],
   );
+
+  const onRowAddRef = React.useRef(onRowAdd);
+  onRowAddRef.current = onRowAdd;
 
   const getColumnHeaderTrigger = React.useCallback((columnId: string) => {
     return (
@@ -1425,6 +1435,16 @@ function useDataGrid<TData extends RowData>({
 
           direction = shiftKey ? "shift+tab" : "tab";
           if (!currentTable.getNavigationTarget(focusedCell, direction)) {
+            // Tab past the last cell appends a row when the grid can add one.
+            if (
+              !shiftKey &&
+              propsRef.current.createRow &&
+              currentTable.getCanAddRows()
+            ) {
+              event.preventDefault();
+              onRowAddRef.current();
+              return;
+            }
             if (shiftKey) skipDataGridTabStop();
             return;
           }
@@ -1995,11 +2015,18 @@ function useDataGrid<TData extends RowData>({
         );
 
         if (!isInsidePopover) {
+          // List mode (`enableRowClickSelection`) keeps the selected row when
+          // focus leaves the grid, so toolbar buttons can act on it.
+          // `blurCell` already clears the cell selection.
+          const keepRowSelection =
+            !!tableRef.current?.options.enableRowClickSelection;
           const hasSelections =
             tableRef.current?.getHasCellRangeSelection() ||
             tableRef.current?.getHasRowSelection();
           blurCell();
-          if (hasSelections) tableRef.current?.clearSelection();
+          if (hasSelections && !keepRowSelection) {
+            tableRef.current?.clearSelection();
+          }
         }
       }
     }

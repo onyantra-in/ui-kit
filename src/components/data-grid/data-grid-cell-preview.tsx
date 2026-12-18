@@ -5,14 +5,14 @@ import type {
   RowData,
 } from "@tanstack/react-table";
 
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { RowHeightValue } from "@/lib/data-grid-types";
-import type { CellFormat } from "@/lib/data-grid-utils";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { RowHeightValue } from "../../lib/data-grid-types";
+import type { CellFormat } from "../../lib/data-grid-utils";
 
-import { getBadgeOverflow } from "@/hooks/use-badge-overflow";
+import { getBadgeOverflow } from "../../hooks/use-badge-overflow";
 import {
   CELL_TINTS,
   formatDateForDisplay,
@@ -30,12 +30,12 @@ import {
   getUrlHref,
   parseLocalDate,
   getGroupBoundaryClassNames,
-} from "@/lib/data-grid-utils";
+} from "../../lib/data-grid-utils";
 import {
   useCellFormat,
   useCellValue,
-} from "@/components/data-grid/data-grid-cell";
-import { badgeVariants } from "@/components/data-grid/ui/badge";
+} from "./data-grid-cell";
+import { badgeVariants } from "./ui/badge";
 
 const BADGE_CLASS_NAME = cn(
   badgeVariants({ variant: "secondary" }),
@@ -239,9 +239,13 @@ function getPreviewContent<TData extends RowData>({
       const values = getOptionsCellValue(value);
       if (values.length === 0) return { content: null };
 
+      const multiOptions =
+        typeof meta.options === "function"
+          ? meta.options(cell.row.original, cell.row.index)
+          : meta.options;
       const labels = values.map(
         (item) =>
-          meta.options.find((option) => option.value === item)?.label ?? item,
+          multiOptions.find((option) => option.value === item)?.label ?? item,
       );
       const { visibleItems, hiddenCount } = getBadgeOverflow({
         items: labels,

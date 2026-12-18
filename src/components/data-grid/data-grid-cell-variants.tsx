@@ -11,9 +11,9 @@ import { activeElement, contains, getTarget } from "@base-ui/utils/shadowDom";
 import { useIsoLayoutEffect } from "@base-ui/utils/useIsoLayoutEffect";
 import { useStableCallback } from "@base-ui/utils/useStableCallback";
 import { useTimeout } from "@base-ui/utils/useTimeout";
-import { SimpleCombobox } from "@/components/SimpleCombobox";
-import { useDialogContentContainer } from "@/components/base/dialog";
-import { cn } from "@/lib/utils";
+import { SimpleCombobox } from "../SimpleCombobox";
+import { useDialogContentContainer } from "../base/dialog";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -22,10 +22,10 @@ import type {
   DataGridCellProps,
   FileCellData,
   StopEditingOptions,
-} from "@/lib/data-grid-types";
+} from "../../lib/data-grid-types";
 
-import { useBadgeOverflow } from "@/hooks/use-badge-overflow";
-import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
+import { useBadgeOverflow } from "../../hooks/use-badge-overflow";
+import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
 import {
   createFileObjectUrl,
   DEFAULT_CELL_EDITOR_PLACEMENT,
@@ -55,16 +55,16 @@ import {
   parseLocalDate,
   replaceEditableText,
   serializeCellValue,
-} from "@/lib/data-grid-utils";
+} from "../../lib/data-grid-utils";
 import {
   DataGridCell,
   useCellFormat,
   useCellValue,
-} from "@/components/data-grid/data-grid-cell";
-import { Badge } from "@/components/data-grid/ui/badge";
-import { Button } from "@/components/data-grid/ui/button";
-import { Calendar } from "@/components/base/calendar";
-import { Checkbox } from "@/components/data-grid/ui/checkbox";
+} from "./data-grid-cell";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Calendar } from "../base/calendar";
+import { Checkbox } from "./ui/checkbox";
 import {
   Command,
   CommandEmpty,
@@ -73,11 +73,11 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from "@/components/data-grid/ui/command";
-import { Popover, PopoverTrigger } from "@/components/data-grid/ui/popover";
-import { Skeleton } from "@/components/data-grid/ui/skeleton";
-import { Switch } from "@/components/data-grid/ui/switch";
-import { Textarea } from "@/components/data-grid/ui/textarea";
+} from "./ui/command";
+import { Popover, PopoverTrigger } from "./ui/popover";
+import { Skeleton } from "./ui/skeleton";
+import { Switch } from "./ui/switch";
+import { Textarea } from "./ui/textarea";
 
 const CELL_EDITOR_CLASS_NAME =
   "flex w-72 flex-col gap-2.5 bg-popover text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 ring-inset outline-hidden";
@@ -887,8 +887,11 @@ export function MultiSelectCell<TData extends RowData>(
   } = useCellDraft({ key: cellKey, fallback: "" });
   const containerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const multiSelectOptions = getColumnVariantOptions(cell.column, "multi-select")?.options;
   const options =
-    getColumnVariantOptions(cell.column, "multi-select")?.options ?? NO_OPTIONS;
+    typeof multiSelectOptions === "function"
+      ? multiSelectOptions(cell.row.original, cell.row.index)
+      : (multiSelectOptions ?? NO_OPTIONS);
 
   const commitValues = React.useCallback(
     (newValues: string[]) => {

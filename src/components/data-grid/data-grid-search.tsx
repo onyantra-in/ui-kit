@@ -5,11 +5,11 @@ import type { ReactTable, RowData } from "@tanstack/react-table";
 
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 
-import { useDebouncedCallback } from "@/hooks/use-debounced-callback";
-import { Button } from "@/components/data-grid/ui/button";
-import { Input } from "@/components/data-grid/ui/input";
+import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 interface DataGridSearchProps<TData extends RowData> {
   table: ReactTable<DataGridFeatures, TData, unknown>;

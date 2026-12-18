@@ -14,19 +14,18 @@ import {
   Subscribe,
   type Table,
 } from "@tanstack/react-table";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
 
-import { getBadgeListWidth } from "@/hooks/use-badge-overflow";
+import { getBadgeListWidth } from "../../hooks/use-badge-overflow";
 import {
   getColumnFitSize,
   getColumnLabel,
-  getColumnVariantLabel,
   getIsEventOnScrollbar,
   getIsFileCellData,
-} from "@/lib/data-grid-utils";
+} from "../../lib/data-grid-utils";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -35,13 +34,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/data-grid/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/data-grid/ui/tooltip";
+} from "./ui/dropdown-menu";
 
 interface DataGridColumnHeaderProps<
   TData extends RowData,
@@ -84,9 +77,11 @@ function DataGridColumnHeaderContent<TData extends RowData, TValue>({
   const isAnyColumnResizing = resizingColumnId !== false;
   const label = getColumnLabel(column);
 
-  const meta = column.columnDef.meta;
-  const columnVariant = getColumnVariantLabel(meta);
-  const ColumnIcon = meta?.icon ?? columnVariant?.icon;
+  const hasMenu =
+    column.getCanSort() ||
+    column.getCanHide() ||
+    column.getCanPin() ||
+    column.getCanOrder();
 
   const onTriggerPointerDown = React.useCallback(
     (event: BaseUIEvent<React.PointerEvent<HTMLButtonElement>>) => {
@@ -112,6 +107,7 @@ function DataGridColumnHeaderContent<TData extends RowData, TValue>({
 
   return (
     <>
+      {hasMenu ? (
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger
           tabIndex={-1}
@@ -124,26 +120,7 @@ function DataGridColumnHeaderContent<TData extends RowData, TValue>({
           onMouseDown={onTriggerMouseDown}
           {...props}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {ColumnIcon &&
-              (columnVariant ? (
-                <TooltipProvider delay={100}>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <ColumnIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                      }
-                    />
-                    <TooltipContent side="top">
-                      <p>{columnVariant.label}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              ) : (
-                <ColumnIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              ))}
-            <span className="truncate">{label}</span>
-          </div>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
           <ChevronDownIcon
             className="shrink-0 text-muted-foreground"
           />
@@ -152,6 +129,17 @@ function DataGridColumnHeaderContent<TData extends RowData, TValue>({
           <DataGridColumnMenuItems column={column} />
         </DropdownMenuContent>
       </DropdownMenu>
+      ) : (
+        <div
+          className={cn(
+            "flex size-full items-center gap-2 p-2 text-sm",
+            isAnyColumnResizing && "pointer-events-none",
+            className,
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </div>
+      )}
       {header.column.getCanResize() && (
         <DataGridColumnResizer
           table={table}
@@ -417,8 +405,8 @@ function getBadgeColumnContentSize<TData extends RowData, TValue>(
     return 0;
   }
 
-  const labelByValue = new Map(
-    meta.variant === "multi-select"
+  const staticLabels = new Map(
+    meta.variant === "multi-select" && typeof meta.options !== "function"
       ? meta.options.map((option) => [option.value, option.label])
       : [],
   );
@@ -428,6 +416,15 @@ function getBadgeColumnContentSize<TData extends RowData, TValue>(
     const value = row.getValue(column.id);
     if (!Array.isArray(value)) continue;
 
+    const labelByValue =
+      meta.variant === "multi-select" && typeof meta.options === "function"
+        ? new Map(
+            meta.options(row.original, row.index).map((option) => [
+              option.value,
+              option.label,
+            ]),
+          )
+        : staticLabels;
     const rowContentSize =
       meta.variant === "multi-select"
         ? getBadgeListWidth({

@@ -1,11 +1,11 @@
 import type { Column, FilterFn, Row, RowData, Table } from "@tanstack/react-table";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { ColumnSelectOption } from "@/lib/data-grid-types";
+import type { DataGridFeatures } from "./data-grid-features";
+import type { ColumnSelectOption } from "./data-grid-types";
 
-import { getColumnVariantOptions, stringifyUnknown } from "@/lib/data-grid-utils";
+import { getColumnVariantOptions, stringifyUnknown } from "./data-grid-utils";
 
-export type ColumnFilterVariant = "text" | "select";
+export type ColumnFilterVariant = "text" | "select" | "multi-select";
 
 const BOOLEAN_FILTER_OPTIONS: ColumnSelectOption[] = [
   { label: "Yes", value: "true" },
@@ -44,8 +44,10 @@ export function getColumnFilterOptions<TData extends RowData>(
   switch (meta?.variant) {
     case "select":
       return getColumnVariantOptions(column, "select")?.options ?? null;
-    case "multi-select":
-      return getColumnVariantOptions(column, "multi-select")?.options ?? null;
+    case "multi-select": {
+      const options = getColumnVariantOptions(column, "multi-select")?.options;
+      return typeof options === "function" ? null : (options ?? null);
+    }
     case "boolean":
       return BOOLEAN_FILTER_OPTIONS;
     case "combobox": {
@@ -82,8 +84,11 @@ export function getCellFilterText<TData extends RowData>(
       return getOptionTexts(options, value).join(" ");
     }
     case "multi-select": {
+      const source = getColumnVariantOptions(column, "multi-select")?.options;
       const options =
-        getColumnVariantOptions(column, "multi-select")?.options ?? [];
+        typeof source === "function"
+          ? source(row.original, row.index)
+          : (source ?? []);
       return (Array.isArray(value) ? value : [value])
         .flatMap((item) => getOptionTexts(options, item))
         .join(" ");
@@ -129,7 +134,21 @@ function getIsSelected<TData extends RowData>(
 }
 
 /**
- * Column filter: "starts with" (case-insensitive) on the visible text for text columns, an exact
+ * Case-insensitive "starts with", also from the text after a "/", so "4" finds
+ * "FY2627/44" as well as text that begins with 4.
+ */
+function startsWithAfterSlash(text: string, query: string): boolean {
+  const haystack = text.toLowerCase();
+  const needle = query.toLowerCase();
+  if (haystack.startsWith(needle)) return true;
+  for (let i = haystack.indexOf("/"); i !== -1; i = haystack.indexOf("/", i + 1)) {
+    if (haystack.startsWith(needle, i + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Column filter: "starts with" (case-insensitive, also after a "/") on the visible text for text columns, an exact
  * match on the chosen option for dropdown columns.
  */
 export function textFilterFn<TData extends RowData>(): FilterFn<
@@ -137,6 +156,15 @@ export function textFilterFn<TData extends RowData>(): FilterFn<
   TData
 > {
   return (row, columnId, filterValue) => {
+    if (Array.isArray(filterValue)) {
+      if (filterValue.length === 0) return true;
+      const column = row.table.getColumn(columnId);
+      if (!column) return true;
+      const hasOptions = getColumnFilterOptions(column) !== null;
+      return filterValue.some((selected) =>
+        getIsSelected(row, column, stringifyUnknown(selected), hasOptions),
+      );
+    }
     const raw = stringifyUnknown(filterValue);
     if (!raw.trim()) return true;
     const column = row.table.getColumn(columnId);
@@ -145,8 +173,6 @@ export function textFilterFn<TData extends RowData>(): FilterFn<
     if (getColumnFilterVariant(column) === "select") {
       return getIsSelected(row, column, raw, getColumnFilterOptions(column) !== null);
     }
-    return getCellFilterText(row, column)
-      .toLowerCase()
-      .startsWith(raw.trim().toLowerCase());
+    return startsWithAfterSlash(getCellFilterText(row, column), raw.trim());
   };
 }

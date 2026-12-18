@@ -3,7 +3,7 @@
 import { CheckIcon, SearchIcon } from "lucide-react";
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { cn } from "@/lib/utils";
+import { cn } from "../../../lib/utils";
 
 import {
   Dialog,
@@ -11,11 +11,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/data-grid/ui/dialog"
+} from "./dialog"
 import {
   InputGroup,
   InputGroupAddon,
-} from "@/components/data-grid/ui/input-group"
+} from "./input-group"
 
 function Command({
   className,

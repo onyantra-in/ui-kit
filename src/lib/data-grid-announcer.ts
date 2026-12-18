@@ -1,6 +1,6 @@
 import type { SortingState } from "@tanstack/react-table";
 
-import type { PasteResult } from "@/lib/data-grid-types";
+import type { PasteResult } from "./data-grid-types";
 
 type Assertiveness = "polite" | "assertive";
 

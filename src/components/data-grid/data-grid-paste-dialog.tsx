@@ -5,13 +5,13 @@ import {
   type RowData,
   Subscribe,
 } from "@tanstack/react-table";
-import { cn } from "@/lib/utils";
+import { cn } from "../../lib/utils";
 import * as React from "react";
 
-import type { DataGridFeatures } from "@/lib/data-grid-features";
-import type { PasteDialogState } from "@/lib/data-grid-types";
+import type { DataGridFeatures } from "../../lib/data-grid-features";
+import type { PasteDialogState } from "../../lib/data-grid-types";
 
-import { Button } from "@/components/data-grid/ui/button";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/data-grid/ui/dialog";
+} from "./ui/dialog";
 
 interface DataGridPasteDialogProps<TData extends RowData> {
   table: ReactTable<DataGridFeatures, TData, unknown>;

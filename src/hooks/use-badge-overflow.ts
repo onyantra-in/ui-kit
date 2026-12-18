@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { getRootFontScale } from "@/lib/data-grid-utils";
+import { getRootFontScale } from "../lib/data-grid-utils";
 
 const MAX_CACHED_BADGE_WIDTHS = 1000;
 const badgeWidthCache = new Map<string, number>();
