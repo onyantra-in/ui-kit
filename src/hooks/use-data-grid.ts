@@ -922,10 +922,31 @@ function useDataGrid<TData extends RowData>({
       );
       if (!rowId || !columnId) return;
 
+      // Rows added via Add row / Tab past last cell may come prefilled; focus
+      // the first editable cell that is still empty, else the first column.
+      let targetColumnId = columnId;
+      if (trigger.reason === "add-row-press") {
+        const columnsById = currentTable.getAllFlatColumnsById();
+        const firstEmptyColumnId = getNavigableColumnIds().find((id) => {
+          const column = columnsById[id];
+          if (!column || !getIsDataColumn(column) || !column.getCanEdit()) {
+            return false;
+          }
+          const value = column.accessorFn?.(row, 0);
+          return (
+            value === null ||
+            value === undefined ||
+            value === "" ||
+            (Array.isArray(value) && value.length === 0)
+          );
+        });
+        if (firstEmptyColumnId) targetColumnId = firstEmptyColumnId;
+      }
+
       currentTable.clearSelection();
-      focusCell(rowId, columnId);
+      focusCell(rowId, targetColumnId);
     },
-    [propsRef, focusCell],
+    [propsRef, focusCell, getNavigableColumnIds],
   );
 
   const onRowAdd = React.useCallback(

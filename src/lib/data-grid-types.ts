@@ -111,6 +111,11 @@ export type DataGridColumnMeta = {
    */
   filterVariant?: "text" | "select" | "multi-select";
   /**
+   * Text filter only: fuzzy match (e.g. "52" matches "5,235/-") instead of the default
+   * case-insensitive "starts with". Default false.
+   */
+  filterFuzzy?: boolean;
+  /**
    * Dropdown choices for `filterVariant: "select"` or `"multi-select"`. Defaults to the column's
    * own options, or to the distinct values found in the data.
    */

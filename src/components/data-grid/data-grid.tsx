@@ -62,6 +62,7 @@ interface DataGridProps<TData extends RowData>
       DataGridContextMenuProps,
       "contextMenuItems" | "contextMenuHiddenItems"
     > {
+  /** Caps the scroll area at this many px. Unset: fills the data-grid-wrapper (parent must be height-bounded). */
   height?: number;
   /** CSS max height of the scroll area; overrides `height` when set. */
   maxHeight?: string | null;
@@ -96,7 +97,7 @@ export function DataGrid<TData extends RowData>({
   columnSizeVars,
   dir,
   adjustLayout,
-  height = 600,
+  height,
   maxHeight,
   loading,
   showColumnFilters = false,
@@ -142,7 +143,8 @@ export function DataGrid<TData extends RowData>({
         columnSizeVars={columnSizeVars}
         dir={dir}
         adjustLayout={adjustLayout}
-        height={height}
+        height={height ?? DEFAULT_VIEWPORT_HEIGHT}
+        capHeight={height != null}
         maxHeight={maxHeight}
         loading={loading}
         showColumnFilters={showColumnFilters}
@@ -199,7 +201,11 @@ type DataGridViewportProps<TData extends RowData> = Pick<
   | "aria-labelledby"
   | "aria-describedby"
 > &
-  Required<Pick<DataGridProps<TData>, "height" | "stretchColumns">>;
+  Required<Pick<DataGridProps<TData>, "height" | "stretchColumns">> & {
+    capHeight: boolean;
+  };
+
+const DEFAULT_VIEWPORT_HEIGHT = 600;
 
 function DataGridViewport<TData extends RowData>({
   table,
@@ -215,6 +221,7 @@ function DataGridViewport<TData extends RowData>({
   dir,
   adjustLayout,
   height,
+  capHeight,
   maxHeight,
   loading,
   showColumnFilters,
@@ -604,10 +611,10 @@ function DataGridViewport<TData extends RowData>({
       data-slot="data-grid"
       tabIndex={0}
       ref={dataGridRef}
-      className="relative isolate grid overflow-auto overscroll-x-contain rounded-md border select-none focus:outline-none"
+      className="relative isolate grid min-h-0 flex-1 content-start overflow-auto overscroll-x-contain rounded-md border select-none focus:outline-none"
       style={{
         ...columnSizeVars,
-        maxHeight: maxHeight ?? `${height}px`,
+        maxHeight: maxHeight ?? (capHeight ? `${height}px` : undefined),
       }}
       onContextMenu={onDataGridContextMenu}
     >

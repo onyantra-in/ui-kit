@@ -1,3 +1,4 @@
+import { rankItem } from "@tanstack/match-sorter-utils";
 import type { Column, FilterFn, Row, RowData, Table } from "@tanstack/react-table";
 
 import type { DataGridFeatures } from "./data-grid-features";
@@ -148,7 +149,7 @@ function startsWithAfterSlash(text: string, query: string): boolean {
 }
 
 /**
- * Column filter: "starts with" (case-insensitive, also after a "/") on the visible text for text columns, an exact
+ * Column filter: "starts with" (or fuzzy when `meta.filterFuzzy`) (case-insensitive, also after a "/") on the visible text for text columns, an exact
  * match on the chosen option for dropdown columns.
  */
 export function textFilterFn<TData extends RowData>(): FilterFn<
@@ -173,6 +174,9 @@ export function textFilterFn<TData extends RowData>(): FilterFn<
     if (getColumnFilterVariant(column) === "select") {
       return getIsSelected(row, column, raw, getColumnFilterOptions(column) !== null);
     }
-    return startsWithAfterSlash(getCellFilterText(row, column), raw.trim());
+    const text = getCellFilterText(row, column);
+    return column.columnDef.meta?.filterFuzzy
+      ? rankItem(text, raw.trim()).passed
+      : startsWithAfterSlash(text, raw.trim());
   };
 }
