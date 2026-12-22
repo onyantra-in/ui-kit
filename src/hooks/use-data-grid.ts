@@ -2031,9 +2031,11 @@ function useDataGrid<TData extends RowData>({
           event.clientY,
         );
 
-        const isInsidePopover = elements.some((element) =>
-          getIsInPopover(element),
-        );
+        // `elementsFromPoint` skips elements with `pointer-events: none`, which is how a
+        // modal dialog leaves a body-portaled menu, so also check the click target itself.
+        const isInsidePopover =
+          getIsInPopover(target) ||
+          elements.some((element) => getIsInPopover(element));
 
         if (!isInsidePopover) {
           // List mode (`enableRowClickSelection`) keeps the selected row when

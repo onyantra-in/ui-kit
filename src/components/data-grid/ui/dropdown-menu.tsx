@@ -4,6 +4,7 @@ import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "../../../lib/utils";
+import { useDialogContentContainer } from "../../base/dialog";
 
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
@@ -30,8 +31,11 @@ function DropdownMenuContent({
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
+  // Inside a modal dialog a body-portaled menu is unreachable to pointer input (the click
+  // falls through to the page behind), so portal into the dialog content instead.
+  const dialogContentContainer = useDialogContentContainer();
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={dialogContentContainer ?? undefined}>
       <MenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}

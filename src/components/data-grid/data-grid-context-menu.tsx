@@ -88,7 +88,15 @@ function ContextMenuImpl<TData extends RowData>({
   const showDeleteRows =
     !contextMenuHiddenItems.includes("deleteRows") && table.getCanDeleteRows();
 
-  const rowIds = contextMenuItems ? table.getCellSelectionRowIds() : [];
+  // Read once while the menu is open: clicking an item can clear the selection (for example
+  // inside a modal dialog) before its handler runs, so handlers use this snapshot.
+  const selectedRowIds = (() => {
+    const ids = new Set(table.getSelectedCells().map((cell) => cell.rowId));
+    const focusedRowId = table.getFocusedCell()?.row.id;
+    if (ids.size === 0 && focusedRowId) ids.add(focusedRowId);
+    return [...ids];
+  })();
+  const rowIds = contextMenuItems ? selectedRowIds : [];
   const customItems =
     rowIds.length > 0 ? contextMenuItems?.(rowIds) : undefined;
 
@@ -151,13 +159,17 @@ function ContextMenuImpl<TData extends RowData>({
   }, [table]);
 
   const onDelete = React.useCallback(() => {
-    const rowIds = new Set(table.getSelectedCells().map((cell) => cell.rowId));
+    const rowIds = new Set(
+      selectedRowIds.length > 0
+        ? selectedRowIds
+        : table.getSelectedCells().map((cell) => cell.rowId),
+    );
     if (rowIds.size === 0) return;
 
     table.deleteRows(Array.from(rowIds));
 
     toast.success(`${rowIds.size} row${rowIds.size !== 1 ? "s" : ""} deleted`);
-  }, [table]);
+  }, [table, selectedRowIds]);
 
   const groups = [
     { key: "start", items: customItems?.start },
