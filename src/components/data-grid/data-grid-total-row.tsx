@@ -102,9 +102,10 @@ export function DataGridTotalRow<TData extends RowData>({
             data-slot="data-grid-total-cell"
             data-column-id={column.id}
             className={cn(
-              "flex h-9 items-center overflow-hidden px-3 text-sm font-semibold whitespace-nowrap tabular-nums",
+              "flex h-9 items-center overflow-hidden px-2 text-sm font-semibold whitespace-nowrap tabular-nums",
               {
                 grow: stretchColumns && !isSelectColumn,
+                "justify-end": column.columnDef.meta?.totalAlign === "right",
                 "border-e": showEndBorder && !isSelectColumn,
                 "border-s": showStartBorder && !isSelectColumn,
               },

@@ -136,6 +136,8 @@ export type DataGridColumnMeta = {
    * Also shows the total row, and replaces the default "Total" caption.
    */
   totalLabel?: React.ReactNode;
+  /** Alignment of this column's total row cell. Default "left". */
+  totalAlign?: "left" | "right";
 } & ColumnVariantMeta;
 
 export interface CellEditorProps {
