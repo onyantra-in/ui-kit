@@ -45,6 +45,7 @@ import {
   DataGridRow,
   DataGridRowContext,
 } from "./data-grid-row";
+import { DataGridTotalRow } from "./data-grid-total-row";
 import { Loader } from "../base/loader";
 import { DataGridSearch } from "./data-grid-search";
 import { DataGridSeparatorRow } from "./data-grid-separator-row";
@@ -259,11 +260,16 @@ function DataGridViewport<TData extends RowData>({
   const isColumnVirtualizationEnabled =
     !stretchColumns && headerGroups.length === 1;
   const canEditCells = table.getCanEditCells();
-  const hasFooter = !readOnly && !!onRowAddProp;
+  const hasAddRow = !readOnly && !!onRowAddProp;
+  const hasTotalRow = table
+    .getVisibleLeafColumns()
+    .some(({ columnDef: { meta } }) => !!meta?.total || meta?.totalLabel != null);
+  const hasFooter = hasAddRow || hasTotalRow;
+  const footerRowCount = Number(hasAddRow) + Number(hasTotalRow);
   const insetsKey =
     rows.length * rowSize > height
-      ? `overflow:${hasFooter}`
-      : `${rows.length}:${rowSize}:${hasFooter}`;
+      ? `overflow:${footerRowCount}`
+      : `${rows.length}:${rowSize}:${footerRowCount}`;
 
   useIsoLayoutEffect(() => {
     const dataGrid = dataGridRef.current;
@@ -605,7 +611,7 @@ function DataGridViewport<TData extends RowData>({
       aria-label={ariaLabel || (ariaLabelledBy ? undefined : "Data grid")}
       aria-labelledby={ariaLabelledBy || undefined}
       aria-describedby={ariaDescribedBy}
-      aria-rowcount={rows.length + headerRowCount + (hasFooter ? 1 : 0)}
+      aria-rowcount={rows.length + headerRowCount + footerRowCount}
       aria-colcount={visibleColumnCount}
       aria-multiselectable="true"
       data-slot="data-grid"
@@ -701,32 +707,48 @@ function DataGridViewport<TData extends RowData>({
           ref={footerRef}
           className="sticky bottom-0 z-30 grid border-t bg-background"
         >
-          <div
-            role="row"
-            aria-rowindex={headerRowCount + rows.length + 1}
-            data-slot="data-grid-add-row"
-            tabIndex={-1}
-            className="flex w-full"
-          >
+          {hasAddRow && (
             <div
-              role="gridcell"
-              tabIndex={0}
-              className="relative flex h-9 grow items-center bg-muted/30 transition-colors hover:bg-muted/50 focus:bg-muted/50 focus:outline-none"
-              style={{
-                width: table.getTotalSize(),
-                minWidth: table.getTotalSize(),
-              }}
-              onClick={onRowAdd}
-              onKeyDown={onFooterCellKeyDown}
+              role="row"
+              aria-rowindex={headerRowCount + rows.length + 1}
+              data-slot="data-grid-add-row"
+              tabIndex={-1}
+              className="flex w-full"
             >
-              <div className="sticky inset-s-0 flex items-center gap-2 px-3 text-muted-foreground">
-                <Plus
-                  className="size-3.5"
-                />
-                <span className="text-sm">Add row</span>
+              <div
+                role="gridcell"
+                tabIndex={0}
+                className="relative flex h-9 grow items-center bg-muted/30 transition-colors hover:bg-muted/50 focus:bg-muted/50 focus:outline-none"
+                style={{
+                  width: table.getTotalSize(),
+                  minWidth: table.getTotalSize(),
+                }}
+                onClick={onRowAdd}
+                onKeyDown={onFooterCellKeyDown}
+              >
+                <div className="sticky inset-s-0 flex items-center gap-2 px-3 text-muted-foreground">
+                  <Plus
+                    className="size-3.5"
+                  />
+                  <span className="text-sm">Add row</span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+          {hasTotalRow && (
+            <DataGridTotalRow
+              table={table}
+              columns={[
+                ...startColumns,
+                ...centerColumns,
+                ...table.getEndVisibleLeafColumns(),
+              ]}
+              columnWindow={columnWindow}
+              stretchColumns={stretchColumns}
+              rowIndex={headerRowCount + rows.length + Number(hasAddRow) + 1}
+              locale={locale || undefined}
+            />
+          )}
         </div>
       )}
     </div>

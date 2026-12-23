@@ -121,6 +121,21 @@ export type DataGridColumnMeta = {
    */
   filterOptions?: ColumnSelectOption[];
   writeCell?: (element: HTMLElement, value: unknown) => void;
+  /**
+   * Returns a row's contribution to this column's total. Setting it on any
+   * visible column shows a total row fixed at the bottom of the grid. The
+   * results are summed over the rows shown (filtered rows and separator rows
+   * are left out); non-finite and empty results are skipped.
+   */
+  // biome-ignore lint/suspicious/noExplicitAny: row type is erased in column meta
+  total?: (row: any) => number | null | undefined;
+  /** Renders the column's total. Defaults to the locale's number format. */
+  formatTotal?: (total: number) => React.ReactNode;
+  /**
+   * Fixed text in this column's total row cell, for a column without `total`.
+   * Also shows the total row, and replaces the default "Total" caption.
+   */
+  totalLabel?: React.ReactNode;
 } & ColumnVariantMeta;
 
 export interface CellEditorProps {

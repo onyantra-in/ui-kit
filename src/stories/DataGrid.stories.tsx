@@ -131,14 +131,26 @@ function BasicExample() {
         accessorKey: "estimate",
         header: "Est. (h)",
         size: 100,
-        meta: { label: "Estimate", variant: "number", min: 0, step: 1, groupBoundary: "end" },
+        meta: {
+          label: "Estimate",
+          variant: "number",
+          min: 0,
+          step: 1,
+          groupBoundary: "end",
+          total: (row: Task) => row.estimate,
+        },
       },
       {
         id: "done",
         accessorKey: "done",
         header: "Done",
         size: 80,
-        meta: { label: "Done", variant: "boolean" },
+        meta: {
+          label: "Done",
+          variant: "boolean",
+          total: (row: Task) => (row.done ? 1 : 0),
+          formatTotal: (count) => `${count} done`,
+        },
       },
       {
         id: "remove",
@@ -597,13 +609,13 @@ function TenThousandRowsExample() {
   const columns = React.useMemo<TaskColumn[]>(
     () => [
       { id: "id", accessorKey: "id", header: "#", enableSorting: true, size: 80, enableCellEditing: false, meta: { label: "#", variant: "text" } },
-      { id: "name", accessorKey: "name", header: "Task", enableSorting: true, size: 320, meta: { label: "Task", variant: "long-text" } },
+      { id: "name", accessorKey: "name", header: "Task", enableSorting: true, size: 320, meta: { label: "Task", variant: "long-text", totalLabel: "All shown tasks" } },
       { id: "status", accessorKey: "status", header: "Status", enableSorting: true, meta: { label: "Status", variant: "select", options: STATUS_OPTIONS } },
       { id: "priority", accessorKey: "priority", header: "Priority", enableSorting: true, meta: { label: "Priority", variant: "select", options: PRIORITY_OPTIONS } },
       { id: "assignee", accessorKey: "assignee", header: "Assignee", enableSorting: true, size: 180, meta: { label: "Assignee", variant: "combobox", options: ASSIGNEE_OPTIONS } },
       { id: "dueDate", accessorKey: "dueDate", header: "Due", enableSorting: true, meta: { label: "Due", variant: "date" } },
-      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", enableSorting: true, size: 110, meta: { label: "Estimate", variant: "number" } },
-      { id: "done", accessorKey: "done", header: "Done", enableSorting: true, size: 90, meta: { label: "Done", variant: "boolean" } },
+      { id: "estimate", accessorKey: "estimate", header: "Est. (h)", enableSorting: true, size: 110, meta: { label: "Estimate", variant: "number", total: (row: Task) => row.estimate } },
+      { id: "done", accessorKey: "done", header: "Done", enableSorting: true, size: 90, meta: { label: "Done", variant: "boolean", total: (row: Task) => (row.done ? 1 : 0) } },
     ],
     [],
   );
