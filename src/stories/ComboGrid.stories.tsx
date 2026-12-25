@@ -69,7 +69,7 @@ const initialTaskData: Task[] = [
 ];
 
 function BasicComboGridExample() {
-  const [data, setData] = React.useState(initialTaskData);
+  const [data] = React.useState(initialTaskData);
 
   const columns = React.useMemo<ColumnDef<DataGridFeatures, Task>[]>(
     () => [
@@ -127,7 +127,6 @@ function BasicComboGridExample() {
       <ComboGrid
         data={data}
         columns={columns}
-        onDataChange={setData}
         getRowId={(row) => row.id}
       />
     </div>

@@ -6,7 +6,6 @@ import { Search, X } from "lucide-react";
 import * as React from "react";
 
 import type { DataGridFeatures } from "../../lib/data-grid-features";
-import type { DataChangeDetails } from "../../lib/data-grid-types";
 
 import { Button } from "../base/button";
 import { Input } from "../base/input";
@@ -24,7 +23,7 @@ const HIGHLIGHT_CELL_BG = "color-mix(in oklab, var(--primary) 5%, var(--backgrou
 type ComboGridColumn<TData extends RowData> = ColumnDef<DataGridFeatures, TData>;
 
 interface ComboGridProps<TData extends RowData>
-  extends Omit<UseDataGridProps<TData>, "columns"> {
+  extends Omit<UseDataGridProps<TData>, "columns" | "onDataChange"> {
   columns: ComboGridColumn<TData>[];
   className?: string;
   loading?: boolean;
@@ -34,6 +33,15 @@ interface ComboGridProps<TData extends RowData>
   searchPlaceholder?: string;
   /** Replaces the default fuzzy match across accessor columns. Return true to keep the row. */
   filterRow?: (row: TData, query: string) => boolean;
+  /**
+   * "multiple" (default): checkboxes; Enter toggles the highlighted row.
+   * "single": no checkboxes; Enter or a click picks the row through `onSelect`.
+   */
+  selectionMode?: "single" | "multiple";
+  /** Single mode: id (`getRowId`) of the current row, highlighted on open. */
+  value?: string;
+  /** Single mode: the picked row. */
+  onSelect?: (row: TData) => void;
 }
 
 function getSearchValue<TData extends RowData>(
@@ -56,15 +64,12 @@ function getSearchValue<TData extends RowData>(
  * that row's checkbox selection. The query fuzzy-filters `data` across every
  * accessor column before it reaches the grid.
  *
- * Edits made while a query is active are merged back into the full `data` by
- * `getRowId`, which must not depend on the row index. Without `getRowId` the
- * grid is read-only while filtered.
+ * Selection only: cells cannot be focused or edited, and Tab stays on the
+ * search input.
  */
 export function ComboGrid<TData extends RowData>({
   data,
   columns,
-  onDataChange,
-  readOnly,
   loading,
   height,
   maxHeight,
@@ -72,6 +77,9 @@ export function ComboGrid<TData extends RowData>({
   className,
   searchPlaceholder = "Search...",
   filterRow,
+  selectionMode = "multiple",
+  value,
+  onSelect,
   ...rest
 }: ComboGridProps<TData>) {
   const [query, setQuery] = React.useState("");
@@ -79,6 +87,8 @@ export function ComboGrid<TData extends RowData>({
   const [highlightIndex, setHighlightIndex] = React.useState<number | null>(null);
   const highlightedRowRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const gridRef = React.useRef<HTMLDivElement>(null);
+  const isSingle = selectionMode === "single";
 
   const selectColumn = React.useMemo<ComboGridColumn<TData>>(
     () => ({
@@ -110,8 +120,8 @@ export function ComboGrid<TData extends RowData>({
   );
 
   const gridColumns = React.useMemo(
-    () => [selectColumn, ...columns],
-    [selectColumn, columns],
+    () => (isSingle ? columns : [selectColumn, ...columns]),
+    [isSingle, selectColumn, columns],
   );
 
   const isFiltered = appliedQuery.trim().length > 0;
@@ -128,31 +138,12 @@ export function ComboGrid<TData extends RowData>({
     );
   }, [data, columns, appliedQuery, filterRow]);
 
-  const getRowId = rest.getRowId;
-  const onFilteredDataChange = React.useCallback(
-    (next: TData[], details: DataChangeDetails<TData>) => {
-      if (!isFiltered || !getRowId) {
-        onDataChange?.(next, details);
-        return;
-      }
-      const idOf = (row: TData) => getRowId(row, 0);
-      const nextById = new Map(next.map((row) => [idOf(row), row]));
-      const removed = new Set(details.removedRows.map(idOf));
-      const merged = data
-        .filter((row) => !removed.has(idOf(row)))
-        .map((row) => nextById.get(idOf(row)) ?? row);
-      onDataChange?.([...merged, ...details.addedRows], details);
-    },
-    [isFiltered, getRowId, data, onDataChange],
-  );
-
   const dataGridProps = useDataGrid<TData>({
     ...rest,
     data: filteredData,
     columns: gridColumns,
-    onDataChange: onFilteredDataChange,
-    readOnly: readOnly || (isFiltered && !getRowId),
-    enableRowSelection: true,
+    readOnly: true,
+    enableRowSelection: !isSingle,
   });
 
   const { table, rowMapRef, rowVirtualizerRef, dir } = dataGridProps;
@@ -187,6 +178,91 @@ export function ComboGrid<TData extends RowData>({
     highlightedRowRef.current = targetEl;
   });
 
+  // Keeps the grid out of the Tab order: focus stays on the search input and
+  // the arrow keys drive the highlight. The grid re-adds tab stops as it
+  // re-renders (and virtualizes), hence the observer.
+  React.useEffect(() => {
+    const root = gridRef.current;
+    if (!root) return;
+    const removeTabStops = () => {
+      for (const el of root.querySelectorAll<HTMLElement>(
+        "[tabindex], button, input, a[href]",
+      )) {
+        if (el.tabIndex !== -1) el.tabIndex = -1;
+      }
+    };
+    removeTabStops();
+    const observer = new MutationObserver(removeTabStops);
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["tabindex"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  // Single mode opens on the current value and, while searching, on the first
+  // match, so Enter always has a row to pick.
+  React.useEffect(() => {
+    if (!isSingle) return;
+    const rows = table.getRowModel().rows;
+    const current = rows.findIndex((row) => row.id === value);
+    const next =
+      current >= 0
+        ? current
+        : isFiltered && rows.length > 0
+          ? 0
+          : null;
+    setHighlightIndex(next);
+    if (next !== null) {
+      rowVirtualizerRef.current?.scrollToIndex(next, { align: "auto" });
+    }
+  }, [isSingle, value, appliedQuery, data]);
+
+  // Mouse events are taken over in the capture phase so the grid's own cell
+  // focus, range selection and editing never run. That also covers the checkbox
+  // cell, whose row is toggled here instead of by the checkbox.
+  function getPressedRow(event: React.MouseEvent) {
+    const target = event.target as Element;
+    const cell = target.closest<HTMLElement>('[data-slot="data-grid-cell"]');
+    if (!cell) return null;
+    event.stopPropagation();
+    const rows = table.getRowModel().rows;
+    const index = rows.findIndex((row) => row.id === cell.dataset.rowId);
+    return index < 0
+      ? null
+      : { row: rows[index]!, index, columnId: cell.dataset.columnId };
+  }
+
+  function onGridMouseDown(event: React.MouseEvent) {
+    const target = event.target as Element;
+    if (!target.closest('[data-slot="data-grid-body"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function onGridClick(event: React.MouseEvent) {
+    const pressed = getPressedRow(event);
+    if (!pressed) return;
+    setHighlightIndex(pressed.index);
+    if (isSingle) onSelect?.(pressed.row.original);
+    else if (pressed.columnId === "select" || rest.enableRowClickSelection) {
+      event.preventDefault();
+      pressed.row.toggleSelected();
+    }
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
+  // Clicking a checkbox, blank space or the scrollbar must not strand the
+  // arrow keys away from the search input.
+  function onGridFocus(event: React.FocusEvent) {
+    const slot = (event.target as HTMLElement).dataset.slot;
+    const isCheckbox = event.target.getAttribute("role") === "checkbox";
+    if (isCheckbox || slot === "data-grid" || slot === "data-grid-cell") {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }
+
   const applyQuery = useDebouncedCallback((value: string) => {
     setAppliedQuery(value);
     setHighlightIndex(null);
@@ -195,7 +271,10 @@ export function ComboGrid<TData extends RowData>({
   function onQueryChange(event: React.ChangeEvent<HTMLInputElement>) {
     const value = event.target.value;
     setQuery(value);
-    applyQuery(value);
+    // No debounce in single mode: a quick type + Enter must pick from the
+    // filtered rows, not the previous ones.
+    if (isSingle) setAppliedQuery(value);
+    else applyQuery(value);
   }
 
   function onClear() {
@@ -206,6 +285,13 @@ export function ComboGrid<TData extends RowData>({
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Tab") {
+      // Stopped too, so a surrounding dialog's focus trap does not move focus.
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const rows = table.getRowModel().rows;
@@ -227,7 +313,10 @@ export function ComboGrid<TData extends RowData>({
     if (event.key === "Enter") {
       if (highlightIndex === null) return;
       event.preventDefault();
-      table.getRowModel().rows[highlightIndex]?.toggleSelected();
+      const row = table.getRowModel().rows[highlightIndex];
+      if (!row) return;
+      if (isSingle) onSelect?.(row.original);
+      else row.toggleSelected();
       return;
     }
 
@@ -268,13 +357,25 @@ export function ComboGrid<TData extends RowData>({
           </Button>
         )}
       </div>
-      <DataGrid
-        {...dataGridProps}
-        loading={loading}
-        height={height}
-        maxHeight={maxHeight}
-        stretchColumns={stretchColumns}
-      />
+      <div
+        ref={gridRef}
+        className={cn("flex min-h-0 flex-1 flex-col", isSingle && "cursor-pointer")}
+        onMouseDownCapture={onGridMouseDown}
+        onClickCapture={onGridClick}
+        onDoubleClickCapture={getPressedRow}
+        onContextMenuCapture={(event) => {
+          if (getPressedRow(event)) event.preventDefault();
+        }}
+        onFocusCapture={onGridFocus}
+      >
+        <DataGrid
+          {...dataGridProps}
+          loading={loading}
+          height={height}
+          maxHeight={maxHeight}
+          stretchColumns={stretchColumns}
+        />
+      </div>
     </div>
   );
 }
