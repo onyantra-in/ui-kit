@@ -589,17 +589,36 @@ export function swapItems<T>(items: T[], first: T, second: T) {
   });
 }
 
+/**
+ * Whether the column carries a `meta.groupBoundary` on that side: its own, or that of a group it sits at the edge of,
+ * so a boundary set on a group runs down to the cells and not only along the group's header.
+ */
+function hasGroupBoundary<TData extends RowData>(
+  column: Column<DataGridFeatures, TData>,
+  side: "start" | "end",
+): boolean {
+  const marks = (target: Column<DataGridFeatures, TData>) => {
+    const boundary = target.columnDef.meta?.groupBoundary;
+    return boundary === side || boundary === "both";
+  };
+  if (marks(column)) return true;
+  for (let group = column.parent; group; group = group.parent) {
+    if (!marks(group)) continue;
+    const leaves = group.getLeafColumns().filter((leaf) => leaf.getIsVisible());
+    const edge = side === "start" ? leaves[0] : leaves[leaves.length - 1];
+    if (edge?.id === column.id) return true;
+  }
+  return false;
+}
+
 /** Darker border classes for columns marked as a column-group edge via `meta.groupBoundary`. */
 export function getGroupBoundaryClassNames<TData extends RowData>(
   column: Column<DataGridFeatures, TData>,
   { showStartBorder, showEndBorder }: { showStartBorder: boolean; showEndBorder: boolean },
 ) {
-  const boundary = column.columnDef.meta?.groupBoundary;
   return {
-    "border-e-foreground/50":
-      showEndBorder && (boundary === "end" || boundary === "both"),
-    "border-s-foreground/50":
-      showStartBorder && (boundary === "start" || boundary === "both"),
+    "border-e-foreground/50": showEndBorder && hasGroupBoundary(column, "end"),
+    "border-s-foreground/50": showStartBorder && hasGroupBoundary(column, "start"),
   };
 }
 

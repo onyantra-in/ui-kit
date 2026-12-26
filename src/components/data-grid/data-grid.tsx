@@ -1011,6 +1011,9 @@ function DataGridHeaderImpl<TData extends RowData>({
                       onMouseDown={onHeaderCellMouseDown}
                       className={cn("group/header relative", {
                         grow: stretchColumns && header.column.id !== "select",
+                        // separates a group's title from its columns; not on placeholders, which run on into the header below
+                        "border-b":
+                          !header.isPlaceholder && header.column.columns.length > 0,
                         "border-e":
                           showEndBorder && header.column.id !== "select",
                         "border-s":
