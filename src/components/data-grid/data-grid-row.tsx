@@ -116,6 +116,7 @@ interface RowState<TData extends RowData> {
   errorColumns: Map<string, CellError> | null;
   presenceColumns: Map<string, CellPresence> | null;
   isRowSelected: boolean;
+  isRowActive: boolean;
 }
 
 function selectRowState<TData extends RowData>(
@@ -157,6 +158,7 @@ function selectRowState<TData extends RowData>(
     errorColumns: table.getCellErrorsByRowId().get(rowId) ?? null,
     presenceColumns: table.getCellPresenceByRowId().get(rowId) ?? null,
     isRowSelected,
+    isRowActive: state.activeRowId === rowId,
   };
 }
 
@@ -204,6 +206,7 @@ function DataGridRowContent<TData extends RowData>({
     errorColumns,
     presenceColumns,
     isRowSelected,
+    isRowActive,
   } = rowState;
 
   const onRowChange = React.useCallback(
@@ -226,6 +229,7 @@ function DataGridRowContent<TData extends RowData>({
       aria-selected={isRowSelectionEnabled ? isRowSelected : undefined}
       data-index={virtualRowIndex}
       data-slot="data-grid-row"
+      data-active={isRowActive ? "" : undefined}
       tabIndex={-1}
       {...props}
       ref={rowRef}
@@ -258,6 +262,7 @@ function DataGridRowContent<TData extends RowData>({
         // List mode highlights the selected row even after cell selection is
         // cleared, e.g. by a click outside the grid.
         const isCellSelected =
+          isRowActive ||
           (isRowSelected && !!cell.table.options.enableRowClickSelection) ||
           (cellSelectionKey !== "" && getIsCellSelectedAt(cell, virtualRowIndex));
         const isUtilityCell = !getIsDataColumn(cell.column);
@@ -291,6 +296,7 @@ function DataGridRowContent<TData extends RowData>({
               isFocused={isCellFocused}
               rowHeight={rowHeight}
               isRowSelected={isRowSelected}
+              isRowActive={isRowActive}
               pinned={pinned}
               pinnedOffset={pinnedOffset}
               grow={stretchColumns && !isSelectColumn}
@@ -344,6 +350,7 @@ interface DataGridUtilityCellProps<TData extends RowData> {
   isFocused: boolean;
   rowHeight: RowHeightValue;
   isRowSelected: boolean;
+  isRowActive: boolean;
   pinned: ColumnPinningPosition;
   pinnedOffset: number;
   grow: boolean;
@@ -362,6 +369,7 @@ function DataGridUtilityCellImpl<TData extends RowData>({
   isFocused,
   rowHeight,
   isRowSelected,
+  isRowActive,
   pinned,
   pinnedOffset,
   grow,
@@ -375,6 +383,8 @@ function DataGridUtilityCellImpl<TData extends RowData>({
       if (getIsInGridPopup(event.target, event.currentTarget)) return;
 
       const { table, row, column } = cell;
+      // Rows, not cells, are picked here: a focused box must not ring its cell.
+      if (table.options.rowCheckboxes && table.options.enableRowClickSelection) return;
       const ranges = table.atoms.cellSelection.get();
       const focusedCell = getFocusedCellPosition(ranges);
       if (focusedCell?.rowId === row.id && focusedCell.columnId === column.id) {
@@ -414,9 +424,9 @@ function DataGridUtilityCellImpl<TData extends RowData>({
         grow,
         "border-s": showStartBorder,
         "border-e": showEndBorder,
-        "bg-background": !isRowSelected,
-        [CELL_TINTS.tinted]: isRowSelected,
-        [CELL_TINTS.selected]: isRowSelected,
+        "bg-background": !isRowSelected && !isRowActive,
+        [CELL_TINTS.tinted]: isRowSelected || isRowActive,
+        [CELL_TINTS.selected]: isRowSelected || isRowActive,
         "ring-1 ring-ring ring-inset": isFocused,
         "flex items-center": rowHeight === "short",
       }, cell.column.columnDef.meta?.cellClassName)}

@@ -72,6 +72,8 @@ export type {
 } from "./lib/data-grid-types";
 export type { DataGridColumnDef, DataGridFeatures } from "./lib/data-grid-features";
 export { ComboGrid } from "./components/combo-grid/combo-grid";
+export { MasterLookup, MasterLookupActions } from './components/MasterLookup';
+export type { MasterLookupProps, MasterLookupActionsProps } from './components/MasterLookup';
 export { InputComboGrid } from './components/InputComboGrid';
 export type { InputComboGridProps } from './components/InputComboGrid';
 

@@ -1128,6 +1128,12 @@ export function DateCell<TData extends RowData>(
 
   const selectedDate = value ? (parseLocalDate(value) ?? undefined) : undefined;
 
+  // The year list runs from 3 years back to 5 ahead, stretched to reach the cell's own date.
+  const thisYear = new Date().getFullYear();
+  const shownYear = selectedDate?.getFullYear() ?? thisYear;
+  const startMonth = new Date(Math.min(thisYear - 3, shownYear), 0);
+  const endMonth = new Date(Math.max(thisYear + 5, shownYear), 11);
+
   const onDateSelect = React.useCallback(
     (date: Date | undefined) => {
       if (!date || readOnly) return;
@@ -1161,6 +1167,8 @@ export function DateCell<TData extends RowData>(
         <div ref={calendarRef} className="contents">
           <Calendar
             captionLayout="dropdown"
+            startMonth={startMonth}
+            endMonth={endMonth}
             mode="single"
             defaultMonth={selectedDate}
             selected={selectedDate}

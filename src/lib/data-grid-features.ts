@@ -158,7 +158,7 @@ interface TableState_DataGridData {
 
 interface TableOptions_DataGridData<TData extends RowData> {
   readOnly?: boolean;
-  /** Puts a checkbox column first. Ticked rows stay ticked while cells are clicked or focus leaves the grid. */
+  /** Puts a checkbox column first. Ticks stay while moving around the grid; with `enableRowClickSelection` a row click highlights the row without ticking it. */
   rowCheckboxes?: boolean;
   onDataChange?: (data: TData[], details: DataChangeDetails<TData>) => void;
   batchUpdateDelay?: number;
@@ -361,6 +361,8 @@ interface Cell_DataGridCellErrors {
 }
 
 interface TableState_DataGridSelection {
+  /** With `rowCheckboxes`, the row last clicked: highlighted, not ticked. */
+  activeRowId: string | null;
   cellDragAnchor: CellPosition | null;
   contextMenu: ContextMenuState;
 }
@@ -377,6 +379,7 @@ interface TableOptions_DataGridSelection {
   enableSingleCellSelection?: boolean;
   enableColumnSelection?: boolean;
   onCellDragAnchorChange?: OnChangeFn<CellPosition | null>;
+  onActiveRowIdChange?: OnChangeFn<string | null>;
   onContextMenuChange?: OnChangeFn<ContextMenuState>;
 }
 
@@ -396,6 +399,7 @@ interface Table_DataGridSelection {
   getContextMenu: () => ContextMenuState;
   openContextMenu: (position: { x: number; y: number }) => void;
   closeContextMenu: () => void;
+  setActiveRow: (rowId: string | null) => void;
 }
 
 declare module "@tanstack/react-table" {
@@ -3106,6 +3110,7 @@ const DEFAULT_CONTEXT_MENU: ContextMenuState = { open: false, x: 0, y: 0 };
 
 const dataGridSelectionFeature: TableFeature = {
   getInitialState: (initialState) => ({
+    activeRowId: null,
     cellDragAnchor: null,
     contextMenu: DEFAULT_CONTEXT_MENU,
     ...initialState,
@@ -3113,6 +3118,7 @@ const dataGridSelectionFeature: TableFeature = {
   getDefaultTableOptions: (table) => {
     const options: TableOptions_DataGridSelection = {
       onCellDragAnchorChange: makeStateUpdater("cellDragAnchor", table),
+      onActiveRowIdChange: makeStateUpdater("activeRowId", table),
       onContextMenuChange: makeStateUpdater("contextMenu", table),
     };
     return options;
@@ -3216,6 +3222,9 @@ const dataGridSelectionFeature: TableFeature = {
             focusColumnId: columnId,
           });
         },
+      },
+      table_setActiveRow: {
+        fn: (rowId: string | null) => setStateSlice(instance, "activeRowId", rowId),
       },
       table_getCellDragAnchor: {
         fn: () => instance.atoms.cellDragAnchor.get(),

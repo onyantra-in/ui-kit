@@ -1,4 +1,4 @@
-import type * as React from "react";
+import * as React from "react";
 import {
   Combobox,
   ComboboxCollection,
@@ -48,6 +48,8 @@ interface SimpleComboboxBaseProps {
   emptyMessage?: string;
   label?: string;
   id?: string;
+  /** With a name, the chosen value (or values) is submitted with the surrounding form. */
+  name?: string;
   className?: string;
   disabled?: boolean;
   showClear?: boolean;
@@ -82,7 +84,8 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
     placeholder = "Select…",
     emptyMessage = "No results found.",
     label,
-    id,
+    id: givenId,
+    name,
     className,
     disabled,
     showClear,
@@ -91,6 +94,8 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
     filterLabel,
     collisionBoundary,
   } = props;
+  const ownId = React.useId();
+  const id = givenId ?? ownId;
   const filter: ComboboxFilter =
     props.filter ?? ((option, query) => startsWithComboboxFilter(option, query, filterLabel));
 
@@ -105,6 +110,7 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
     return (
       <div className={cn("w-full space-y-1.5", className)}>
         {label && <Label htmlFor={id}>{label}</Label>}
+        {name && value.map((v) => <input key={v} type="hidden" name={name} value={v} />)}
         <Combobox
           multiple
           items={options}
@@ -140,11 +146,13 @@ export function SimpleCombobox(props: SimpleComboboxProps) {
   }
 
   const { value, onValueChange } = props;
-  const selectedOption = value ? (options.find((o) => o.value === value) ?? null) : null;
+  // An option may have the value "" (such as "None"), which then shows as chosen.
+  const selectedOption = options.find((o) => o.value === value) ?? null;
 
   return (
     <div className={cn("w-full space-y-1.5", className)}>
       {label && <Label htmlFor={id}>{label}</Label>}
+      {name && <input type="hidden" name={name} value={value ?? ""} />}
       <Combobox
         items={options}
         value={selectedOption}

@@ -704,6 +704,16 @@ function useDataGrid<TData extends RowData>({
       const rowId = target.closest<HTMLElement>('[data-slot="data-grid-cell"]')
         ?.dataset.rowId;
       if (!rowId) return;
+      // With checkboxes only the box ticks: a click elsewhere just highlights the row.
+      if (currentTable.options.rowCheckboxes) {
+        currentTable.setActiveRow(rowId);
+        // The box and any button in the row do their own work and keep the focus.
+        if (target.closest('button, a, input, [role="checkbox"]')) return;
+        event.preventDefault();
+        currentTable.resetCellSelection(true);
+        container.focus({ preventScroll: true });
+        return;
+      }
 
       event.preventDefault();
       rowClickAnchorRef.current = rowId;
@@ -1123,6 +1133,28 @@ function useDataGrid<TData extends RowData>({
   const onRowModeKeyDown = React.useCallback(
     (event: KeyboardEvent, currentTable: Table<DataGridFeatures, TData>) => {
       const rows = currentTable.getRowModel().rows;
+      // With checkboxes the keys move the highlight and Space ticks: ticks are never replaced.
+      if (currentTable.options.rowCheckboxes) {
+        const activeId = currentTable.atoms.activeRowId.get();
+        const index = rows.findIndex((row) => row.id === activeId);
+        const { key } = event;
+        if (key === "ArrowDown" || key === "ArrowUp") {
+          event.preventDefault();
+          const next = index < 0 ? 0 : index + (key === "ArrowDown" ? 1 : -1);
+          if (!rows[next]) return;
+          currentTable.setActiveRow(rows[next].id);
+          rowVirtualizerRef.current?.scrollToIndex(next, { align: "auto" });
+          return;
+        }
+        const active = rows[index];
+        if (!active) return;
+        if (key === "Escape") currentTable.setActiveRow(null);
+        else if (key === " ") {
+          event.preventDefault();
+          active.toggleSelected();
+        } else currentTable.options.onRowKeyDown?.(event, active.original);
+        return;
+      }
       const selection = currentTable.atoms.rowSelection.get();
       const anchorId =
         rowClickAnchorRef.current && selection[rowClickAnchorRef.current]
