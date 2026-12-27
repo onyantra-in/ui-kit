@@ -10,7 +10,6 @@ import type { DataGridFeatures } from "../../lib/data-grid-features";
 import { Button } from "../base/button";
 import { Input } from "../base/input";
 import { DataGrid } from "../data-grid/data-grid";
-import { Checkbox } from "../data-grid/ui/checkbox";
 import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
 import { useDataGrid, type UseDataGridProps } from "../../hooks/use-data-grid";
 import { cn } from "../../lib/utils";
@@ -90,40 +89,6 @@ export function ComboGrid<TData extends RowData>({
   const gridRef = React.useRef<HTMLDivElement>(null);
   const isSingle = selectionMode === "single";
 
-  const selectColumn = React.useMemo<ComboGridColumn<TData>>(
-    () => ({
-      id: "select",
-      header: ({ table }) => (
-        <div className="flex size-full items-center justify-center px-3">
-          <Checkbox
-            aria-label="Select all rows"
-            checked={table.getIsAllRowsSelected()}
-            indeterminate={table.getIsSomeRowsSelected()}
-            onCheckedChange={(checked) => table.toggleAllRowsSelected(checked)}
-          />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div className="flex size-full items-center justify-center">
-          <Checkbox
-            aria-label={`Select row ${row.index + 1}`}
-            checked={row.getIsSelected()}
-            onCheckedChange={(checked) => row.toggleSelected(checked)}
-            onClick={(event) => event.stopPropagation()}
-          />
-        </div>
-      ),
-      size: 40,
-      enableResizing: false,
-    }),
-    [],
-  );
-
-  const gridColumns = React.useMemo(
-    () => (isSingle ? columns : [selectColumn, ...columns]),
-    [isSingle, selectColumn, columns],
-  );
-
   const isFiltered = appliedQuery.trim().length > 0;
 
   const filteredData = React.useMemo(() => {
@@ -141,7 +106,8 @@ export function ComboGrid<TData extends RowData>({
   const dataGridProps = useDataGrid<TData>({
     ...rest,
     data: filteredData,
-    columns: gridColumns,
+    columns,
+    rowCheckboxes: !isSingle,
     readOnly: true,
     enableRowSelection: !isSingle,
   });

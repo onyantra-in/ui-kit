@@ -158,6 +158,8 @@ interface TableState_DataGridData {
 
 interface TableOptions_DataGridData<TData extends RowData> {
   readOnly?: boolean;
+  /** Puts a checkbox column first. Ticked rows stay ticked while cells are clicked or focus leaves the grid. */
+  rowCheckboxes?: boolean;
   onDataChange?: (data: TData[], details: DataChangeDetails<TData>) => void;
   batchUpdateDelay?: number;
   createRow?: (
@@ -3253,6 +3255,8 @@ const dataGridSelectionFeature: TableFeature = {
 };
 
 function clearRowSelection(table: DataGridInstance) {
+  // Ticks are only removed by unticking, not by moving around the cells.
+  if (table.options.rowCheckboxes) return;
   if (getHasRowSelection(table)) makeStateUpdater("rowSelection", table)({});
 }
 

@@ -23,6 +23,7 @@ import {
   useTable,
 } from "@tanstack/react-table";
 import * as React from "react";
+import { getSelectColumn } from "../components/data-grid/data-grid-select-column";
 import { toast } from "sonner";
 
 import type {
@@ -766,9 +767,10 @@ function useDataGrid<TData extends RowData>({
     onCellContextMenu,
   ]);
 
+  const rowCheckboxes = !!props.rowCheckboxes;
   const tableColumns = React.useMemo(
     () =>
-      columns.map((column) =>
+      (rowCheckboxes ? [getSelectColumn<TData>(), ...columns] : columns).map((column) =>
         column.id && UTILITY_COLUMN_IDS.has(column.id)
           ? {
               ...column,
@@ -777,7 +779,7 @@ function useDataGrid<TData extends RowData>({
             }
           : column,
       ),
-    [columns],
+    [columns, rowCheckboxes],
   );
 
   const enableCellEditing =
@@ -789,6 +791,7 @@ function useDataGrid<TData extends RowData>({
   >(() => {
     return {
       ...stableProps,
+      ...(rowCheckboxes && { enableRowSelection: stableProps.enableRowSelection ?? true }),
       onCellScroll: (cell) =>
         revealCell(cell, { shouldFocus: false, shouldScroll: true }),
       onCellFocus: (cell) => focusCellElement(cell),
@@ -814,6 +817,7 @@ function useDataGrid<TData extends RowData>({
     };
   }, [
     stableProps,
+    rowCheckboxes,
     propsRef,
     messagesRef,
     revealCell,
