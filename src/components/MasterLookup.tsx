@@ -1,3 +1,4 @@
+import { requestEdit } from "../hooks/use-view-mode";
 import * as React from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Button } from "./base/button";
@@ -41,7 +42,7 @@ export function MasterLookupActions({ showEdit, editTitle = "Edit", onEdit, crea
   );
   return (
     <div className="flex h-3.5 items-center gap-1">
-      {showEdit && onEdit && button(`${editTitle} (F2)`, onEdit, <Pencil className="h-4 w-4" />)}
+      {showEdit && onEdit && button(`${editTitle} (F2)`, () => { requestEdit(); onEdit(); }, <Pencil className="h-4 w-4" />)}
       {onCreate && button(`${createLabel} (F3)`, onCreate, <Plus className="h-4 w-4" />)}
     </div>
   );

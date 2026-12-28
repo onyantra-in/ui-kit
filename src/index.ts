@@ -56,6 +56,7 @@ export { VoiceMicButton } from './components/VoiceMicButton';
 export type { VoiceMicButtonProps } from './components/VoiceMicButton';
 
 // Hooks
+export { useViewMode, useReadOnly, requestEdit, ReadOnlyContext } from './hooks/use-view-mode';
 export { useVoiceInput } from './hooks/useVoiceInput';
 export type { UseVoiceInputOptions, UseVoiceInputReturn } from './hooks/useVoiceInput';
 

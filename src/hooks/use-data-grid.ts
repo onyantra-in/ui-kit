@@ -47,6 +47,7 @@ import {
   type DataGridFeatures,
   dataGridFeatures,
 } from "../lib/data-grid-features";
+import { useReadOnly } from "./use-view-mode";
 import { textFilterFn } from "../lib/data-grid-text-filter";
 import {
   getCellElement,
@@ -117,8 +118,11 @@ function useDataGrid<TData extends RowData>({
   onEscapeKeyDown,
   onFocusedCellChange,
   messages,
-  ...props
+  ...options
 }: UseDataGridProps<TData>) {
+  // A dialog in view mode makes every grid inside it read-only.
+  const viewOnly = useReadOnly();
+  const props = viewOnly ? { ...options, readOnly: true } : options;
   const [pendingEdit, setPendingEdit] = React.useState<{
     from: readonly TData[];
     to: TData[];

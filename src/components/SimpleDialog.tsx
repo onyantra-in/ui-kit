@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from "react";
+import { ReadOnlyContext } from "../hooks/use-view-mode";
 import { Button } from "./base/button";
 import {
   Dialog,
@@ -27,6 +28,16 @@ export interface SimpleDialogProps {
   showCloseButton?: boolean;
   contentClassName?: string;
   titleClassName?: string;
+  /**
+   * View mode: fields and buttons in the body are disabled, grids are
+   * read-only, a leading "Edit" in the title reads "View", and the footer is
+   * replaced by Close (and Edit).
+   */
+  readOnly?: boolean;
+  /** Shows an Edit button in the view mode footer. */
+  onEdit?: () => void;
+  /** Extra view mode footer actions, on the left, e.g. Print. */
+  viewActions?: ReactNode;
 }
 
 export function SimpleDialog({
@@ -42,6 +53,9 @@ export function SimpleDialog({
   showCloseButton = true,
   contentClassName,
   titleClassName,
+  readOnly = false,
+  onEdit,
+  viewActions,
 }: SimpleDialogProps) {
   const handleClose = (e: Event) => {
     if (onClose?.() === false) e.preventDefault();
@@ -72,15 +86,39 @@ export function SimpleDialog({
         onFocusOutside={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle className={titleClassName}>{title}</DialogTitle>
+          <DialogTitle className={titleClassName}>
+            {readOnly ? title.replace(/^Edit\b/, "View") : title}
+          </DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <div className="flex-1 min-h-0 overflow-y-auto p-1">{children}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-1">
+          {/* Always rendered, so switching to edit does not remount the body. */}
+          <fieldset
+            disabled={readOnly}
+            className="contents [&_input:disabled]:opacity-100 [&_textarea:disabled]:opacity-100 [&_select:disabled]:opacity-100 [&_[role=combobox]:disabled]:opacity-100"
+          >
+            <ReadOnlyContext.Provider value={readOnly}>{children}</ReadOnlyContext.Provider>
+          </fieldset>
+        </div>
         <DialogFooter>
-          {footer ?? (
-            <DialogClose asChild>
-              <Button variant="outline">Close</Button>
-            </DialogClose>
+          {readOnly ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">{viewActions}</div>
+              <div className="flex items-center gap-2">
+                <DialogClose asChild>
+                  <Button variant="outline">Close</Button>
+                </DialogClose>
+                {onEdit && (
+                  <Button onClick={onEdit}>Edit</Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            footer ?? (
+              <DialogClose asChild>
+                <Button variant="outline">Close</Button>
+              </DialogClose>
+            )
           )}
         </DialogFooter>
       </DialogContent>
