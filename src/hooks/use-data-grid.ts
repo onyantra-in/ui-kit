@@ -122,7 +122,8 @@ function useDataGrid<TData extends RowData>({
 }: UseDataGridProps<TData>) {
   // A dialog in view mode makes every grid inside it read-only.
   const viewOnly = useReadOnly();
-  const props = viewOnly ? { ...options, readOnly: true } : options;
+  // Always pass the flag: the table merges options, so omitting it would keep the old `true`.
+  const props = { ...options, readOnly: viewOnly || !!options.readOnly };
   const [pendingEdit, setPendingEdit] = React.useState<{
     from: readonly TData[];
     to: TData[];
