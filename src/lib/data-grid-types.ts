@@ -70,6 +70,8 @@ export interface ColumnVariantOptions {
     label: string;
     // biome-ignore lint/suspicious/noExplicitAny: row type is erased in column meta
     onAction: (row: any, rowIndex: number) => void;
+    /** For actions that only show something: stays usable in a read-only grid. */
+    allowReadOnly?: boolean;
   };
   file: {
     maxFileSize?: number;

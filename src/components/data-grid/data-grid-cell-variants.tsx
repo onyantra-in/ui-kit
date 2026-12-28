@@ -814,17 +814,18 @@ export function ActionCell<TData extends RowData>(
 ) {
   const { cell, isFocused, readOnly } = props;
   const action = getColumnVariantOptions(cell.column, "action");
+  const disabled = readOnly && !action?.allowReadOnly;
 
   const triggerAction = React.useCallback(() => {
-    if (readOnly || !action) return;
+    if (disabled || !action) return;
     action.onAction(cell.row.original, cell.row.index);
-  }, [readOnly, action, cell]);
+  }, [disabled, action, cell]);
 
   const onKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (
         isFocused &&
-        !readOnly &&
+        !disabled &&
         (event.key === " " || event.key === "Enter")
       ) {
         event.preventDefault();
@@ -832,17 +833,17 @@ export function ActionCell<TData extends RowData>(
         triggerAction();
       }
     },
-    [isFocused, readOnly, triggerAction],
+    [isFocused, disabled, triggerAction],
   );
 
   const onClick = React.useCallback(
     (event: React.MouseEvent) => {
-      if (readOnly) return;
+      if (disabled) return;
       event.preventDefault();
       event.stopPropagation();
       triggerAction();
     },
-    [readOnly, triggerAction],
+    [disabled, triggerAction],
   );
 
   if (!action) return null;
@@ -856,7 +857,7 @@ export function ActionCell<TData extends RowData>(
       onClick={onClick}
       onKeyDown={onKeyDown}
     >
-      <Icon className={cn("size-4", readOnly && "opacity-40")} />
+      <Icon className={cn("size-4", disabled && "opacity-40")} />
     </DataGridCell>
   );
 }
