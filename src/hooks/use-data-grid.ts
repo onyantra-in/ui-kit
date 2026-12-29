@@ -933,6 +933,8 @@ function useDataGrid<TData extends RowData>({
       const currentTable = tableRef.current;
       if (!row || !currentTable) return;
 
+      // A new, still empty row would be hidden by an active column filter.
+      currentTable.resetColumnFilters(true);
       const [rowId] = currentTable.addRows(
         [row],
         trigger.reason === "insert-below"
@@ -945,13 +947,24 @@ function useDataGrid<TData extends RowData>({
       // the first editable cell that is still empty, else the first column.
       let targetColumnId = columnId;
       if (trigger.reason === "add-row-press") {
+        // The app may fill more cells in an effect once the row is in its data,
+        // so judge which cell is empty only after that has rendered.
+        const view = ownerWindow(dataGridRef.current);
+        await new Promise<void>((resolve) =>
+          view.requestAnimationFrame(() =>
+            view.requestAnimationFrame(() => resolve()),
+          ),
+        );
+        const added = currentTable
+          .getRowModel()
+          .rows.find((item) => item.id === rowId);
+        const current = added?.original ?? row;
         const columnsById = currentTable.getAllFlatColumnsById();
         const firstEmptyColumnId = getNavigableColumnIds().find((id) => {
           const column = columnsById[id];
-          if (!column || !getIsDataColumn(column) || !column.getCanEdit()) {
-            return false;
-          }
-          const value = column.accessorFn?.(row, 0);
+          // A column with no value (such as a delete button) is not an empty field.
+          if (!column?.accessorFn || !column.getCanEdit()) return false;
+          const value = column.accessorFn(current, added?.index ?? 0);
           return (
             value === null ||
             value === undefined ||
@@ -959,7 +972,11 @@ function useDataGrid<TData extends RowData>({
             (Array.isArray(value) && value.length === 0)
           );
         });
-        if (firstEmptyColumnId) targetColumnId = firstEmptyColumnId;
+        // With nothing empty, start on the first field rather than a button column.
+        const firstFieldId = getNavigableColumnIds().find(
+          (id) => columnsById[id]?.accessorFn,
+        );
+        targetColumnId = firstEmptyColumnId ?? firstFieldId ?? targetColumnId;
       }
 
       currentTable.clearSelection();
@@ -971,7 +988,7 @@ function useDataGrid<TData extends RowData>({
   const onRowAdd = React.useCallback(
     (
       event?:
-        | React.MouseEvent<HTMLDivElement>
+        | React.MouseEvent<HTMLElement>
         | React.KeyboardEvent<HTMLDivElement>,
     ) =>
       addRow(
@@ -1217,9 +1234,11 @@ function useDataGrid<TData extends RowData>({
       if (
         event.defaultPrevented ||
         getIsInGridPopup(keyTarget, dataGridRef.current) ||
-        // The column filter inputs own their keystrokes.
+        // The column filter inputs and the add row button own their keystrokes.
         (keyTarget instanceof Element &&
-          keyTarget.closest('[data-slot="data-grid-column-filter-row"]'))
+          keyTarget.closest(
+            '[data-slot="data-grid-column-filter-row"], [data-slot="data-grid-add-row"]',
+          ))
       ) {
         return;
       }

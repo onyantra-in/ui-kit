@@ -18,6 +18,7 @@ import {
   type VirtualItem,
   type Virtualizer,
 } from "@tanstack/react-virtual";
+import { Button } from "../base/button";
 import { cn } from "../../lib/utils";
 import * as React from "react";
 
@@ -536,7 +537,7 @@ function DataGridViewport<TData extends RowData>({
     [leafColumns, canEditCells],
   );
 
-  const hasColumnFilters = !!showColumnFilters && readOnly;
+  const hasColumnFilters = !!showColumnFilters;
   const headerRowCount = headerGroups.length + (hasColumnFilters ? 1 : 0);
   const isRowSelectionEnabled =
     table.options.enableRowSelection !== false &&
@@ -569,7 +570,7 @@ function DataGridViewport<TData extends RowData>({
   const onRowAddRef = useValueAsRef(onRowAddProp);
 
   const onRowAdd = React.useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
+    (event: React.MouseEvent<HTMLElement>) => {
       void onRowAddRef.current?.(event);
     },
     [onRowAddRef],
@@ -591,18 +592,6 @@ function DataGridViewport<TData extends RowData>({
       event.preventDefault();
     },
     [],
-  );
-
-  const onFooterCellKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (!onRowAddRef.current) return;
-
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        void onRowAddRef.current(event);
-      }
-    },
-    [onRowAddRef],
   );
 
   return (
@@ -717,20 +706,21 @@ function DataGridViewport<TData extends RowData>({
             >
               <div
                 role="gridcell"
-                tabIndex={0}
-                className="relative flex h-9 grow items-center bg-muted/30 transition-colors hover:bg-muted/50 focus:bg-muted/50 focus:outline-none"
+                className="relative flex h-9 grow items-center bg-muted/30"
                 style={{
                   width: table.getTotalSize(),
                   minWidth: table.getTotalSize(),
                 }}
-                onClick={onRowAdd}
-                onKeyDown={onFooterCellKeyDown}
               >
-                <div className="sticky inset-s-0 flex items-center gap-2 px-3 text-muted-foreground">
-                  <Plus
-                    className="size-3.5"
-                  />
-                  <span className="text-sm">Add row</span>
+                <div className="sticky inset-s-0 flex items-center gap-3 px-2">
+                  <Button type="button" variant="outline" size="sm" onClick={onRowAdd}>
+                    <Plus className="size-3.5" />
+                    Add row
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    Shift + Enter to add new row
+                    {table.getCanDeleteRows() && " · Ctrl + Del to delete a row"}
+                  </span>
                 </div>
               </div>
             </div>

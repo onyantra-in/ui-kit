@@ -135,7 +135,7 @@ export type DataGridColumnMeta = {
   formatTotal?: (total: number) => React.ReactNode;
   /**
    * Fixed text in this column's total row cell, for a column without `total`.
-   * Also shows the total row, and replaces the default "Total" caption.
+   * Also shows the total row. There is no caption unless a column sets one.
    */
   totalLabel?: React.ReactNode;
   /** Alignment of this column's total row cell. Default "left". */
@@ -233,7 +233,7 @@ export type CreateRowDetails =
   | {
       reason: "add-row-press";
       event?:
-        | React.MouseEvent<HTMLDivElement>
+        | React.MouseEvent<HTMLElement>
         | React.KeyboardEvent<HTMLDivElement>;
     }
   | { reason: "insert-below"; event: KeyboardEvent; afterRowId: string }

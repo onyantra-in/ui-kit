@@ -9,7 +9,6 @@ import {
   getColumnBorderVisibility,
   getColumnPinningStyle,
   getHeaderSizeVar,
-  getIsDataColumn,
   getWindowedColumns,
 } from "../../lib/data-grid-utils";
 import { cn } from "../../lib/utils";
@@ -54,17 +53,6 @@ export function DataGridTotalRow<TData extends RowData>({
     }
     return sums;
   }, [table, rows, leafColumns]);
-
-  // Without a `totalLabel`, "Total" goes in the first data column, unless that
-  // column has a total.
-  const hasCustomLabel = columns.some(
-    (column) => column.columnDef.meta?.totalLabel != null,
-  );
-  const labelColumn = columns.find(getIsDataColumn);
-  const defaultLabelColumnId =
-    !hasCustomLabel && labelColumn && !totals.has(labelColumn.id)
-      ? labelColumn.id
-      : null;
 
   return (
     <div
@@ -121,9 +109,7 @@ export function DataGridTotalRow<TData extends RowData>({
                 ? formatTotal
                   ? formatTotal(total)
                   : total.toLocaleString(locale)
-                : column.id === defaultLabelColumnId
-                  ? "Total"
-                  : column.columnDef.meta?.totalLabel}
+                : column.columnDef.meta?.totalLabel}
             </span>
           </div>
         );

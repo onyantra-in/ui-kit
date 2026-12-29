@@ -7,15 +7,22 @@ import type {
   RowData,
 } from "@tanstack/react-table";
 
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import * as React from "react";
 
 import type { DataGridFeatures } from "../../lib/data-grid-features";
 import type { ColumnWindow } from "../../lib/data-grid-types";
 
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "../base/dropdown-menu";
 import { SimpleCombobox } from "../SimpleCombobox";
 import { Input } from "./ui/input";
 import { useDebouncedCallback } from "../../hooks/use-debounced-callback";
+import { useReadOnly } from "../../hooks/use-view-mode";
 import {
   getColumnFilterOptions,
   getColumnFilterVariant,
@@ -34,6 +41,14 @@ const FILTER_DEBOUNCE_MS = 250;
 // SimpleCombobox spaces its children with space-y-1.5; the filter row has no label.
 const COMBOBOX_FILTER_CLASS_NAME = "space-y-0";
 
+/*
+ * A dialog in view mode wraps its body in a disabled fieldset, which disables
+ * every input and button inside it. Filtering only looks, so there the filters
+ * are built from elements a fieldset cannot disable.
+ */
+const VIEW_MODE_CONTROL_CLASS_NAME =
+  "h-8 w-full min-w-0 overflow-hidden whitespace-nowrap rounded-lg border border-input px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
 interface DataGridColumnFilterRowProps<TData extends RowData> {
   table: ReactTable<DataGridFeatures, TData, unknown>;
   headers: Header<DataGridFeatures, TData>[];
@@ -42,7 +57,7 @@ interface DataGridColumnFilterRowProps<TData extends RowData> {
   rowIndex: number;
 }
 
-/** A row of per-column text inputs under the header, for read-only grids. */
+/** A row of per-column filter controls under the header. */
 export function DataGridColumnFilterRow<TData extends RowData>({
   table,
   headers,
@@ -139,6 +154,7 @@ function ColumnFilterSelect<TData extends RowData>({
   column,
   value,
 }: ColumnFilterSelectProps<TData>) {
+  const viewOnly = useReadOnly();
   const data = table.options.data;
   const options = React.useMemo(
     () => getColumnFilterOptions(column) ?? getDistinctFilterOptions(table, column),
@@ -146,6 +162,17 @@ function ColumnFilterSelect<TData extends RowData>({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [column, table, data],
   );
+
+  if (viewOnly) {
+    return (
+      <ViewModeFilterSelect
+        label={getColumnLabel(column)}
+        options={options}
+        selected={value ? [value] : []}
+        onToggle={(next) => column.setFilterValue(next === value ? undefined : next)}
+      />
+    );
+  }
 
   return (
     <SimpleCombobox
@@ -173,6 +200,7 @@ function ColumnFilterMultiSelect<TData extends RowData>({
   column,
   value,
 }: ColumnFilterMultiSelectProps<TData>) {
+  const viewOnly = useReadOnly();
   const data = table.options.data;
   const options = React.useMemo(
     () => getColumnFilterOptions(column) ?? getDistinctFilterOptions(table, column),
@@ -180,6 +208,22 @@ function ColumnFilterMultiSelect<TData extends RowData>({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [column, table, data],
   );
+
+  if (viewOnly) {
+    return (
+      <ViewModeFilterSelect
+        label={getColumnLabel(column)}
+        options={options}
+        selected={value}
+        onToggle={(toggled) => {
+          const next = value.includes(toggled)
+            ? value.filter((item) => item !== toggled)
+            : [...value, toggled];
+          column.setFilterValue(next.length > 0 ? next : undefined);
+        }}
+      />
+    );
+  }
 
   return (
     <SimpleCombobox
@@ -207,6 +251,7 @@ function ColumnFilterInput<TData extends RowData>({
   column,
   value,
 }: ColumnFilterInputProps<TData>) {
+  const viewOnly = useReadOnly();
   const [text, setText] = React.useState(value);
   const appliedRef = React.useRef(value);
 
@@ -221,9 +266,9 @@ function ColumnFilterInput<TData extends RowData>({
     column.setFilterValue(next === "" ? undefined : next);
   }, FILTER_DEBOUNCE_MS);
 
-  const onChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setText(event.target.value);
-    applyFilter(event.target.value);
+  const onType = (next: string) => {
+    setText(next);
+    applyFilter(next);
   };
 
   const onClear = () => {
@@ -232,18 +277,31 @@ function ColumnFilterInput<TData extends RowData>({
     column.setFilterValue(undefined);
   };
 
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape" && text !== "") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClear();
+    }
+  };
+
+  if (viewOnly) {
+    return (
+      <ViewModeFilterInput
+        label={getColumnLabel(column)}
+        text={text}
+        onType={onType}
+        onKeyDown={onKeyDown}
+      />
+    );
+  }
+
   return (
     <div className="relative">
       <Input
         value={text}
-        onChange={onChange}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && text !== "") {
-            event.preventDefault();
-            event.stopPropagation();
-            onClear();
-          }
-        }}
+        onChange={(event) => onType(event.target.value)}
+        onKeyDown={onKeyDown}
         placeholder="Filter…"
         aria-label={`Filter ${getColumnLabel(column)}`}
         autoComplete="off"
@@ -261,5 +319,97 @@ function ColumnFilterInput<TData extends RowData>({
         </button>
       ) : null}
     </div>
+  );
+}
+
+interface ViewModeFilterInputProps {
+  label: string;
+  text: string;
+  onType: (next: string) => void;
+  onKeyDown: (event: React.KeyboardEvent) => void;
+}
+
+function ViewModeFilterInput({
+  label,
+  text,
+  onType,
+  onKeyDown,
+}: ViewModeFilterInputProps) {
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  // Written only when it differs, so typing keeps the caret where it is.
+  React.useLayoutEffect(() => {
+    const element = ref.current;
+    if (element && element.textContent !== text) element.textContent = text;
+  }, [text]);
+
+  return (
+    <div
+      ref={ref}
+      role="textbox"
+      aria-label={`Filter ${label}`}
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck={false}
+      data-placeholder="Filter…"
+      onInput={(event) => onType(event.currentTarget.textContent ?? "")}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.preventDefault();
+        onKeyDown(event);
+      }}
+      className={cn(
+        VIEW_MODE_CONTROL_CLASS_NAME,
+        "select-text empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
+      )}
+    />
+  );
+}
+
+interface ViewModeFilterSelectProps {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  /** Picking a chosen option again clears it. */
+  onToggle: (value: string) => void;
+}
+
+function ViewModeFilterSelect({
+  label,
+  options,
+  selected,
+  onToggle,
+}: ViewModeFilterSelectProps) {
+  const selectedText = options
+    .filter((option) => selected.includes(option.value))
+    .map((option) => option.label)
+    .join(", ");
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Filter ${label}`}
+          className={cn(VIEW_MODE_CONTROL_CLASS_NAME, "flex items-center gap-1")}
+        >
+          <span className={cn("flex-1 truncate", !selectedText && "text-muted-foreground")}>
+            {selectedText || "All"}
+          </span>
+          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+        </div>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {options.map((option) => (
+          <DropdownMenuCheckboxItem
+            key={option.value}
+            checked={selected.includes(option.value)}
+            onCheckedChange={() => onToggle(option.value)}
+          >
+            {option.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
