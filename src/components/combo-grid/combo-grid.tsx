@@ -89,8 +89,6 @@ export function ComboGrid<TData extends RowData>({
   const gridRef = React.useRef<HTMLDivElement>(null);
   const isSingle = selectionMode === "single";
 
-  const isFiltered = appliedQuery.trim().length > 0;
-
   const filteredData = React.useMemo(() => {
     const needle = appliedQuery.trim();
     if (!needle) return data;
@@ -167,22 +165,20 @@ export function ComboGrid<TData extends RowData>({
     return () => observer.disconnect();
   }, []);
 
-  // Single mode opens on the current value and, while searching, on the first
-  // match, so Enter always has a row to pick.
+  // Single mode opens on the current value, else on the first row, and moves to
+  // the first match while searching, so Enter always has a row to pick.
   React.useEffect(() => {
     if (!isSingle) return;
     const rows = table.getRowModel().rows;
     const current = rows.findIndex((row) => row.id === value);
-    const next =
-      current >= 0
-        ? current
-        : isFiltered && rows.length > 0
-          ? 0
-          : null;
+    const next = current >= 0 ? current : rows.length > 0 ? 0 : null;
     setHighlightIndex(next);
-    if (next !== null) {
-      rowVirtualizerRef.current?.scrollToIndex(next, { align: "auto" });
-    }
+    if (next === null) return;
+    // A frame later: on opening, the grid has no size to scroll within yet.
+    const frame = requestAnimationFrame(() =>
+      rowVirtualizerRef.current?.scrollToIndex(next, { align: "auto" }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [isSingle, value, appliedQuery, data]);
 
   // Mouse events are taken over in the capture phase so the grid's own cell
