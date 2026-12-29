@@ -1016,6 +1016,10 @@ function DataGridHeaderImpl<TData extends RowData>({
                       style={{
                         ...getColumnPinningStyle(header.column),
                         width: getHeaderSizeVar(header.id),
+                        // A stretched group takes one share of the spare width per column under it, else its borders drift off theirs.
+                        ...(stretchColumns && header.column.columns.length > 0 && {
+                          flexGrow: header.column.getLeafColumns().filter((leaf) => leaf.getIsVisible() && leaf.id !== "select").length,
+                        }),
                       }}
                     >
                       {header.isPlaceholder ? null : header.column.columnDef
