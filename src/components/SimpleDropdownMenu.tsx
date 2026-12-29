@@ -29,6 +29,8 @@ export interface SimpleDropdownMenuProps {
   trigger: ReactNode;
   groups: MenuGroup[];
   align?: "start" | "center" | "end";
+  /** Edge of the trigger the menu opens from. Flips and shifts to stay on screen. */
+  side?: "top" | "right" | "bottom" | "left";
   className?: string;
 }
 
@@ -70,12 +72,13 @@ export function SimpleDropdownMenu({
   trigger,
   groups,
   align = "start",
+  side,
   className,
 }: SimpleDropdownMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className={className}>
+      <DropdownMenuContent align={align} side={side} collisionPadding={8} className={className}>
         {groups.map((group, gi) => (
           <DropdownMenuGroup key={gi}>
             {group.label && <DropdownMenuLabel>{group.label}</DropdownMenuLabel>}

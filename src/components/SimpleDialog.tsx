@@ -34,6 +34,12 @@ export interface SimpleDialogProps {
    * replaced by Close (and Edit).
    */
   readOnly?: boolean;
+  /**
+   * Set false to leave the body usable in view mode, for a dialog that mixes
+   * record fields with actions on other records. Wrap the fields in your own
+   * disabled fieldset. Title and footer still follow `readOnly`.
+   */
+  lockBody?: boolean;
   /** Shows an Edit button in the view mode footer. */
   onEdit?: () => void;
   /** Extra view mode footer actions, on the left, e.g. Print. */
@@ -54,6 +60,7 @@ export function SimpleDialog({
   contentClassName,
   titleClassName,
   readOnly = false,
+  lockBody = true,
   onEdit,
   viewActions,
 }: SimpleDialogProps) {
@@ -94,10 +101,10 @@ export function SimpleDialog({
         <div className="flex-1 min-h-0 overflow-y-auto p-1">
           {/* Always rendered, so switching to edit does not remount the body. */}
           <fieldset
-            disabled={readOnly}
+            disabled={readOnly && lockBody}
             className="contents [&_input:disabled]:opacity-100 [&_textarea:disabled]:opacity-100 [&_select:disabled]:opacity-100 [&_[role=combobox]:disabled]:opacity-100"
           >
-            <ReadOnlyContext.Provider value={readOnly}>{children}</ReadOnlyContext.Provider>
+            <ReadOnlyContext.Provider value={readOnly && lockBody}>{children}</ReadOnlyContext.Provider>
           </fieldset>
         </div>
         <DialogFooter>
