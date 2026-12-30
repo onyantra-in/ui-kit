@@ -632,10 +632,12 @@ function DataGridViewport<TData extends RowData>({
           minHeight: loading ? "6rem" : undefined,
         }}
       >
-        <Loader
-          text={loading ? "Loading..." : undefined}
-          className="absolute inset-0 z-50 bg-background/60 backdrop-blur-[1px]"
-        />
+        {loading ? (
+          <div className="absolute inset-0 z-50 flex items-center bg-background/60 backdrop-blur-[1px]">
+            {/* The overlay is as wide as all columns; sticky keeps the spinner centred in the visible part. */}
+            <Loader text="Loading..." className="sticky left-1/2 w-fit -translate-x-1/2" />
+          </div>
+        ) : null}
         <div
           data-slot="data-grid-rows"
           data-pinned={isScrollJumping ? "" : undefined}

@@ -133,7 +133,25 @@ function useDataGrid<TData extends RowData>({
   const data = pendingEdit?.from === dataProp ? pendingEdit.to : dataProp;
   const contextDir = useDirection();
   const dir = dirProp ?? contextDir;
-  const dataGridRef = React.useRef<HTMLDivElement>(null);
+  // The grid can mount after this hook (behind a loading or empty state), so
+  // effects that attach listeners to it depend on the element, not only the ref.
+  const [gridElement, setGridElement] = React.useState<HTMLDivElement | null>(
+    null,
+  );
+  const [dataGridRef] = React.useState<React.RefObject<HTMLDivElement | null>>(
+    () => {
+      let element: HTMLDivElement | null = null;
+      return {
+        get current() {
+          return element;
+        },
+        set current(next) {
+          element = next;
+          setGridElement(next);
+        },
+      };
+    },
+  );
   const tableRef = React.useRef<Table<DataGridFeatures, TData>>(null);
   const rowVirtualizerRef =
     React.useRef<Virtualizer<HTMLDivElement, Element>>(null);
@@ -601,7 +619,8 @@ function useDataGrid<TData extends RowData>({
       const rows = currentTable.getRowModel().rows;
       const ranges: CellSelectionState = [];
 
-      if (firstColumnId && lastColumnId) {
+      // In list mode the row, not a cell, is selected: a range would focus its first cell and scroll to it.
+      if (!currentTable.options.enableRowClickSelection && firstColumnId && lastColumnId) {
         let runStartRowId: string | null = null;
         for (let rowIndex = 0; rowIndex <= rows.length; rowIndex++) {
           const row = rows[rowIndex];
@@ -1564,12 +1583,12 @@ function useDataGrid<TData extends RowData>({
 
     return () =>
       dataGridElement.removeEventListener("keydown", onDataGridKeyDown);
-  }, [onDataGridKeyDown]);
+  }, [onDataGridKeyDown, gridElement]);
 
   React.useEffect(() => {
     const dataGridElement = dataGridRef.current;
     if (dataGridElement) return lockScrollAxis(dataGridElement);
-  }, []);
+  }, [gridElement]);
 
   React.useEffect(() => {
     function onGlobalKeyDown(event: KeyboardEvent) {
@@ -1760,6 +1779,7 @@ function useDataGrid<TData extends RowData>({
     focusCellElement,
     getFocusedCell,
     getFirstVisibleRowIndex,
+    gridElement,
   ]);
 
   React.useEffect(() => {
@@ -1808,7 +1828,7 @@ function useDataGrid<TData extends RowData>({
       container.removeEventListener("focusout", onFocusOut);
       cancelAnimationFrame(rafId);
     };
-  }, [getFocusedCell, focusCellElement]);
+  }, [getFocusedCell, focusCellElement, gridElement]);
 
   React.useEffect(() => {
     let prevFocusKey: string | null = null;

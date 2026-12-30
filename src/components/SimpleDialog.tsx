@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { ReadOnlyContext } from "../hooks/use-view-mode";
 import { Button } from "./base/button";
 import {
@@ -23,7 +23,10 @@ export interface SimpleDialogProps {
   onOpenChange?: (open: boolean) => void;
   /** Called when the dialog is about to close. Return false to prevent closing. */
   onClose?: () => boolean | void;
-  /** Element to restore focus to when the dialog closes. */
+  /**
+   * Element to restore focus to when the dialog closes. Defaults to whatever
+   * had focus when a controlled dialog (`open`) opened.
+   */
   restoreFocusRef?: RefObject<HTMLElement | null>;
   showCloseButton?: boolean;
   contentClassName?: string;
@@ -68,10 +71,18 @@ export function SimpleDialog({
     if (onClose?.() === false) e.preventDefault();
   };
 
+  // Read during render: once mounted, the dialog has already taken focus.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  if (!!open !== wasOpenRef.current) {
+    wasOpenRef.current = !!open;
+    if (open) openerRef.current = document.activeElement as HTMLElement | null;
+  }
+
   const handleCloseAutoFocus = (e: Event) => {
-    if (restoreFocusRef?.current) {
+    const el = restoreFocusRef?.current ?? openerRef.current;
+    if (el?.isConnected && el !== document.body) {
       e.preventDefault();
-      const el = restoreFocusRef.current;
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           el.focus();

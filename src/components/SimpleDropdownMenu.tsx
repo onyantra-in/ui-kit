@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,7 +34,7 @@ export interface SimpleDropdownMenuProps {
   className?: string;
 }
 
-function renderItem(item: MenuItemDef, index: number): ReactNode {
+function renderItem(item: MenuItemDef, index: number, pick: (action?: () => void) => void): ReactNode {
   if (item.type === "separator") return <DropdownMenuSeparator key={index} />;
   if (item.type === "label") return <DropdownMenuLabel key={index}>{item.label}</DropdownMenuLabel>;
   if (item.type === "sub") {
@@ -46,7 +46,7 @@ function renderItem(item: MenuItemDef, index: number): ReactNode {
         </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
           <DropdownMenuSubContent>
-            {item.items.map((sub, i) => renderItem(sub, i))}
+            {item.items.map((sub, i) => renderItem(sub, i, pick))}
             {item.extra && <div className="ml-auto">{item.extra}</div>}
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
@@ -58,7 +58,7 @@ function renderItem(item: MenuItemDef, index: number): ReactNode {
       key={index}
       variant={item.variant}
       disabled={item.disabled}
-      onClick={item.onClick}
+      onClick={() => pick(item.onClick)}
     >
       {item.icon}
       {item.label}
@@ -75,14 +75,30 @@ export function SimpleDropdownMenu({
   side,
   className,
 }: SimpleDropdownMenuProps) {
+  // The picked action runs once the menu has closed. Run earlier, a dialog it opens loses focus to the
+  // closing menu and then to the trigger.
+  const picked = useRef<(() => void) | undefined>(undefined);
+  const pick = (action?: () => void) => { picked.current = action; };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align={align} side={side} collisionPadding={8} className={className}>
+      <DropdownMenuContent
+        align={align}
+        side={side}
+        collisionPadding={8}
+        className={className}
+        onCloseAutoFocus={() => {
+          const action = picked.current;
+          picked.current = undefined;
+          // After the menu has returned focus to the trigger.
+          if (action) setTimeout(action);
+        }}
+      >
         {groups.map((group, gi) => (
           <DropdownMenuGroup key={gi}>
             {group.label && <DropdownMenuLabel>{group.label}</DropdownMenuLabel>}
-            {group.items.map((item, i) => renderItem(item, i))}
+            {group.items.map((item, i) => renderItem(item, i, pick))}
           </DropdownMenuGroup>
         ))}
       </DropdownMenuContent>

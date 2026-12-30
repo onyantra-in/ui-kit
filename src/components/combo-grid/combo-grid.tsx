@@ -18,6 +18,9 @@ import { cn } from "../../lib/utils";
 // background, so the tint is also applied as an inline style per cell.
 const HIGHLIGHT_CLASSES = ["ring-inset", "ring-1", "ring-primary/60", "bg-primary/5"];
 const HIGHLIGHT_CELL_BG = "color-mix(in oklab, var(--primary) 5%, var(--background))";
+// A dropdown filter also renders a hidden form input, which must not take focus.
+const FILTER_INPUT_SELECTOR =
+  '[data-slot="data-grid-column-filter-row"] input:not([aria-hidden="true"])';
 
 type ComboGridColumn<TData extends RowData> = ColumnDef<DataGridFeatures, TData>;
 
@@ -30,6 +33,11 @@ interface ComboGridProps<TData extends RowData>
   maxHeight?: string | null;
   stretchColumns?: boolean;
   searchPlaceholder?: string;
+  /**
+   * Filters each column from an input under its header, in place of the single
+   * search bar. Tab and Shift+Tab move between those inputs only.
+   */
+  showColumnFilters?: boolean;
   /** Replaces the default fuzzy match across accessor columns. Return true to keep the row. */
   filterRow?: (row: TData, query: string) => boolean;
   /**
@@ -75,6 +83,7 @@ export function ComboGrid<TData extends RowData>({
   stretchColumns,
   className,
   searchPlaceholder = "Search...",
+  showColumnFilters = false,
   filterRow,
   selectionMode = "multiple",
   value,
@@ -87,6 +96,7 @@ export function ComboGrid<TData extends RowData>({
   const highlightedRowRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const gridRef = React.useRef<HTMLDivElement>(null);
+  const lastFilterRef = React.useRef<HTMLElement | null>(null);
   const isSingle = selectionMode === "single";
 
   const filteredData = React.useMemo(() => {
@@ -111,6 +121,29 @@ export function ComboGrid<TData extends RowData>({
   });
 
   const { table, rowMapRef, rowVirtualizerRef, dir } = dataGridProps;
+
+  const columnFilters = table.state.columnFilters;
+
+  // Row positions change with the column filters, so drop the highlight.
+  React.useEffect(() => {
+    if (!isSingle) setHighlightIndex(null);
+  }, [isSingle, columnFilters]);
+
+  // Column filter mode opens in the first filter, ready to type.
+  React.useEffect(() => {
+    if (!showColumnFilters) return;
+    const frame = requestAnimationFrame(() => focusInput());
+    return () => cancelAnimationFrame(frame);
+  }, [showColumnFilters]);
+
+  function focusInput() {
+    const target = showColumnFilters
+      ? (lastFilterRef.current?.isConnected
+          ? lastFilterRef.current
+          : gridRef.current?.querySelector<HTMLElement>(FILTER_INPUT_SELECTOR))
+      : inputRef.current;
+    target?.focus({ preventScroll: true });
+  }
 
   // Reflect highlightIndex onto the row's DOM node, like a combobox "active
   // option" cursor that never moves real focus. Runs every render so a
@@ -142,8 +175,8 @@ export function ComboGrid<TData extends RowData>({
     highlightedRowRef.current = targetEl;
   });
 
-  // Keeps the grid out of the Tab order: focus stays on the search input and
-  // the arrow keys drive the highlight. The grid re-adds tab stops as it
+  // Keeps the grid out of the Tab order (column filter inputs excepted): focus
+  // stays on an input and the arrow keys drive the highlight. The grid re-adds tab stops as it
   // re-renders (and virtualizes), hence the observer.
   React.useEffect(() => {
     const root = gridRef.current;
@@ -152,6 +185,7 @@ export function ComboGrid<TData extends RowData>({
       for (const el of root.querySelectorAll<HTMLElement>(
         "[tabindex], button, input, a[href]",
       )) {
+        if (showColumnFilters && el.matches(FILTER_INPUT_SELECTOR)) continue;
         if (el.tabIndex !== -1) el.tabIndex = -1;
       }
     };
@@ -163,7 +197,7 @@ export function ComboGrid<TData extends RowData>({
       attributeFilter: ["tabindex"],
     });
     return () => observer.disconnect();
-  }, []);
+  }, [showColumnFilters]);
 
   // Single mode opens on the current value, else on the first row, and moves to
   // the first match while searching, so Enter always has a row to pick.
@@ -179,7 +213,7 @@ export function ComboGrid<TData extends RowData>({
       rowVirtualizerRef.current?.scrollToIndex(next, { align: "auto" }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [isSingle, value, appliedQuery, data]);
+  }, [isSingle, value, appliedQuery, columnFilters, data]);
 
   // Mouse events are taken over in the capture phase so the grid's own cell
   // focus, range selection and editing never run. That also covers the checkbox
@@ -212,16 +246,18 @@ export function ComboGrid<TData extends RowData>({
       event.preventDefault();
       pressed.row.toggleSelected();
     }
-    inputRef.current?.focus({ preventScroll: true });
+    focusInput();
   }
 
   // Clicking a checkbox, blank space or the scrollbar must not strand the
-  // arrow keys away from the search input.
+  // arrow keys away from the input.
   function onGridFocus(event: React.FocusEvent) {
     const slot = (event.target as HTMLElement).dataset.slot;
     const isCheckbox = event.target.getAttribute("role") === "checkbox";
     if (isCheckbox || slot === "data-grid" || slot === "data-grid-cell") {
-      inputRef.current?.focus({ preventScroll: true });
+      focusInput();
+    } else if (event.target.matches(FILTER_INPUT_SELECTOR)) {
+      lastFilterRef.current = event.target as HTMLElement;
     }
   }
 
@@ -246,7 +282,28 @@ export function ComboGrid<TData extends RowData>({
     inputRef.current?.focus();
   }
 
-  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+  // Captured, so the keys reach the grid before the filter input or a dialog.
+  function onFilterKeyDown(event: React.KeyboardEvent) {
+    const target = event.target as HTMLInputElement;
+    if (!showColumnFilters || !target.matches(FILTER_INPUT_SELECTOR)) return;
+    // An open dropdown filter keeps its arrows, Enter and Escape. Closed, they
+    // drive the rows; typing, a click or Alt+Down opens it.
+    const isOpenDropdown = target.getAttribute("aria-expanded") === "true";
+    if (event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      const inputs = [...gridRef.current!.querySelectorAll<HTMLElement>(FILTER_INPUT_SELECTOR)];
+      const step = event.shiftKey ? -1 : 1;
+      inputs[(inputs.indexOf(target) + step + inputs.length) % inputs.length]?.focus();
+      return;
+    }
+    // Escape clears the filter text first.
+    if (isOpenDropdown || event.altKey || (event.key === "Escape" && target.value !== "")) return;
+    onKeyDown(event);
+    if (event.defaultPrevented) event.stopPropagation();
+  }
+
+  function onKeyDown(event: React.KeyboardEvent) {
     if (event.key === "Tab") {
       // Stopped too, so a surrounding dialog's focus trap does not move focus.
       event.preventDefault();
@@ -273,7 +330,8 @@ export function ComboGrid<TData extends RowData>({
     }
 
     if (event.key === "Enter") {
-      if (highlightIndex === null) return;
+      // Ctrl/Cmd+Enter is left to the surrounding form or dialog.
+      if (highlightIndex === null || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       const row = table.getRowModel().rows[highlightIndex];
       if (!row) return;
@@ -290,35 +348,37 @@ export function ComboGrid<TData extends RowData>({
 
   return (
     <div dir={dir} className={cn("flex flex-col gap-2", className)}>
-      <div
-        role="search"
-        className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5"
-      >
-        <Search className="size-3.5 shrink-0 text-muted-foreground" />
-        <Input
-          ref={inputRef}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder={searchPlaceholder}
-          className="h-(--control-h-sm) flex-1 border-none bg-transparent px-0 shadow-none focus-visible:ring-0"
-          value={query}
-          onChange={onQueryChange}
-          onKeyDown={onKeyDown}
-        />
-        {query.length > 0 && (
-          <Button
-            aria-label="Clear search"
-            variant="ghost"
-            size="icon"
-            className="size-(--control-h-xs) shrink-0"
-            onClick={onClear}
-          >
-            <X />
-          </Button>
-        )}
-      </div>
+      {!showColumnFilters && (
+        <div
+          role="search"
+          className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5"
+        >
+          <Search className="size-3.5 shrink-0 text-muted-foreground" />
+          <Input
+            ref={inputRef}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder={searchPlaceholder}
+            className="h-(--control-h-sm) flex-1 border-none bg-transparent px-0 shadow-none focus-visible:ring-0"
+            value={query}
+            onChange={onQueryChange}
+            onKeyDown={onKeyDown}
+          />
+          {query.length > 0 && (
+            <Button
+              aria-label="Clear search"
+              variant="ghost"
+              size="icon"
+              className="size-(--control-h-xs) shrink-0"
+              onClick={onClear}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+      )}
       <div
         ref={gridRef}
         className={cn("flex min-h-0 flex-1 flex-col", isSingle && "cursor-pointer")}
@@ -329,6 +389,7 @@ export function ComboGrid<TData extends RowData>({
           if (getPressedRow(event)) event.preventDefault();
         }}
         onFocusCapture={onGridFocus}
+        onKeyDownCapture={onFilterKeyDown}
       >
         <DataGrid
           {...dataGridProps}
@@ -336,6 +397,7 @@ export function ComboGrid<TData extends RowData>({
           height={height}
           maxHeight={maxHeight}
           stretchColumns={stretchColumns}
+          showColumnFilters={showColumnFilters}
         />
       </div>
     </div>
